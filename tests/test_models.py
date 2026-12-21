@@ -35,7 +35,7 @@ async def test_defaults(db_session: AsyncSession) -> None:
     assert user.must_change_password is False
     assert user.token_version == 0
     assert user.created_at is not None
-    assert user.consent_required is True
+    assert user.needs_consent("2026-12") is True
     assert user.has_password is True
 
 

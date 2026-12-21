@@ -50,7 +50,7 @@ phr-back/
 │   ├── main.py            # Crea la app FastAPI y registra los routers
 │   ├── api/
 │   │   ├── router.py      # Router raíz: junta los routers de cada recurso
-│   │   └── routes/        # Un archivo por recurso (health.py, luego auth.py, users.py...)
+│   │   └── routes/        # Un archivo por recurso (health.py, auth.py, users.py...)
 │   ├── core/
 │   │   └── config.py      # Settings: lee las variables de entorno
 │   ├── db/
@@ -295,9 +295,36 @@ Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que 
 |---|---|---|
 | `GET` | `/health` | El proceso está vivo. No consulta la base. Lo usa Render como health check, por eso es la única ruta que no exige `X-Proxy-Secret` |
 | `GET` | `/health/ready` | La API llega a la base. `200` si está bien, `503` si no |
+| `GET` | `/v1/auth/config` | Registro abierto o cerrado, Client ID de Google y versión vigente de los términos |
+| `GET` | `/v1/auth/csrf` | `204` y pone la cookie `csrf_token`. El frontend la llama al arrancar |
+| `POST` | `/v1/auth/register` | Crea una cuenta local con consentimiento y abre la sesión. `201 UserMe` |
+| `POST` | `/v1/auth/login` | Login con email y contraseña. `200 UserMe` y cookie de sesión |
+| `POST` | `/v1/auth/logout` | `204` y borra la cookie de sesión |
+| `GET` | `/v1/users/me` | La cuenta logueada (`UserMe`), aunque tenga algo pendiente |
+| `POST` | `/v1/users/me/password` | Cambia la contraseña, corta las otras sesiones y renueva la cookie. `204` |
+| `POST` | `/v1/users/me/consent` | Acepta la versión vigente de los términos. `200 UserMe` |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
-En staging, el frontend llama a la API por `https://<proyecto>.pages.dev/api/...` y la Pages Function reenvía a Render quitando el prefijo `/api`. Por eso las rutas del backend no llevan `/api`.
+Todo `POST` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.
+
+Para probarlos a mano con `curl` en local:
+
+```bash
+# 1. Pedir la cookie CSRF y guardarla en cookies.txt
+curl -c cookies.txt http://localhost:8000/v1/auth/csrf
+
+# 2. Login: manda la cookie y repite su valor en el header
+curl -b cookies.txt -c cookies.txt \
+  -H "X-CSRF-Token: $(awk '$6=="csrf_token"{print $7}' cookies.txt)" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "vos@example.com", "password": "tu-contraseña"}' \
+  http://localhost:8000/v1/auth/login
+
+# 3. Ver la cuenta logueada
+curl -b cookies.txt http://localhost:8000/v1/users/me
+```
+
+En staging, el frontend llama a la API por `https://phr-staging.diegonr1791.workers.dev/api/...` y el Worker de Cloudflare reenvía a Render quitando el prefijo `/api`. Por eso las rutas del backend no llevan `/api`.
 
 ## Ambientes y despliegue
 
@@ -331,7 +358,7 @@ La variable vale solo para ese comando y no queda guardada en `.env`. Las comill
 
 ### Seguridad del acceso
 
-En staging la API no se usa directamente: todo pasa por la Pages Function de Cloudflare (`https://<proyecto>.pages.dev/api/...`), que agrega `X-Proxy-Secret`. Una petición directa a `*.onrender.com` sin ese header recibe `403 {"detail": "forbidden"}`. La única excepción es `GET /health`, que no expone información.
+En staging la API no se usa directamente: todo pasa por el Worker de Cloudflare (`https://phr-staging.diegonr1791.workers.dev/api/...`), que agrega `X-Proxy-Secret`. Una petición directa a `*.onrender.com` sin ese header recibe `403 {"code": "forbidden", ...}`. La única excepción es `GET /health`, que no expone información.
 
 En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera petición después de eso puede tardar alrededor de un minuto. El frontend muestra el estado "Servidor despertando" mientras tanto.
 

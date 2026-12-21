@@ -18,7 +18,7 @@ async def test_creates_an_admin_with_normalized_email(db_session: AsyncSession) 
     assert user.hashed_password is not None
     assert verify_password("clave-segura-123", user.hashed_password)
     # El admin inicial acepta los términos en su primer ingreso.
-    assert user.consent_required is True
+    assert user.needs_consent("2026-12") is True
     assert await get_user_by_email(db_session, "DIEGO@example.com") is not None
 
 

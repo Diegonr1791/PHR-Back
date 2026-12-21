@@ -1,7 +1,34 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MIN_PROXY_SECRET_LENGTH = 32
+
+# libpq query params that asyncpg does not understand.
+_UNSUPPORTED_DB_PARAMS = {"sslmode", "channel_binding"}
+
+
+def normalize_database_url(url: str) -> str:
+    """Accept a plain libpq URL (as Neon shows it) and adapt it to SQLAlchemy + asyncpg.
+
+    - `postgres://` / `postgresql://` -> `postgresql+asyncpg://`
+    - `sslmode=require` -> `ssl=require`; `channel_binding` is dropped.
+    """
+    parts = urlsplit(url)
+    scheme = parts.scheme
+    if scheme in {"postgres", "postgresql"}:
+        scheme = "postgresql+asyncpg"
+
+    params = parse_qsl(parts.query, keep_blank_values=True)
+    sslmode = next((value for key, value in params if key == "sslmode"), None)
+    kept = [(key, value) for key, value in params if key not in _UNSUPPORTED_DB_PARAMS]
+    if sslmode and sslmode != "disable" and not any(key == "ssl" for key, _ in kept):
+        kept.append(("ssl", sslmode))
+
+    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment))
 
 
 class Settings(BaseSettings):
@@ -13,11 +40,33 @@ class Settings(BaseSettings):
     app_name: str = "PHR API"
     log_level: str = "INFO"
 
-    # postgresql+asyncpg://user:password@host:port/dbname
+    # Plain `postgresql://...?sslmode=require` URLs are accepted and normalized.
     database_url: str = "postgresql+asyncpg://phr:phr@localhost:5432/phr"
 
-    # Shared secret sent by the Cloudflare Pages Function. Not required in local.
+    # Shared secret sent by the Cloudflare Pages Function in `X-Proxy-Secret`.
+    # Required outside local.
     proxy_secret: str | None = None
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_database_url(cls, value: str) -> str:
+        return normalize_database_url(value)
+
+    @field_validator("proxy_secret")
+    @classmethod
+    def _empty_secret_is_none(cls, value: str | None) -> str | None:
+        return value or None
+
+    @model_validator(mode="after")
+    def _require_proxy_secret_outside_local(self) -> Self:
+        if self.is_local:
+            return self
+        if self.proxy_secret is None or len(self.proxy_secret) < MIN_PROXY_SECRET_LENGTH:
+            raise ValueError(
+                f"PROXY_SECRET must be set (at least {MIN_PROXY_SECRET_LENGTH} characters) "
+                f"when ENVIRONMENT={self.environment}"
+            )
+        return self
 
     @property
     def is_local(self) -> bool:

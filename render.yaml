@@ -1,0 +1,31 @@
+# Render Blueprint: infraestructura de staging como código.
+# Render lo lee al crear el servicio con "New > Blueprint" y en cada sync.
+services:
+  - type: web
+    name: phr-back-staging
+    runtime: docker
+    plan: free
+    # La región no se puede cambiar después. Virginia (us-east) es la más cercana
+    # a Argentina y coincide con Neon en AWS us-east-1.
+    region: virginia
+    branch: develop
+    # Despliega solo cuando el CI del commit en develop terminó en verde.
+    autoDeployTrigger: checksPass
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    buildFilter:
+      ignoredPaths:
+        - "**/*.md"
+        - tests/**
+        - .github/**
+    envVars:
+      - key: ENVIRONMENT
+        value: staging
+      - key: LOG_LEVEL
+        value: INFO
+      # URL de conexión directa de Neon (sin pooler). Se pega en el panel al crear el Blueprint.
+      - key: DATABASE_URL
+        sync: false
+      # Secreto compartido con la Pages Function de Cloudflare. Render genera un valor aleatorio.
+      - key: PROXY_SECRET
+        generateValue: true

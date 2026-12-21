@@ -1,7 +1,8 @@
-"""Error format of the API contract: `{"code": "...", "message": "..."}`.
+"""Formato de errores del contrato de la API: `{"code": "...", "message": "..."}`.
 
-`code` is stable, in English, and is what the frontend switches on. `message` is a short
-Spanish fallback; the frontend has its own texts per code and only shows it for unknown codes.
+`code` es estable, en inglés, y es lo que usa el frontend para elegir su texto. `message` es un
+texto corto de respaldo en español; el frontend tiene sus propios textos por código y solo lo
+muestra para códigos que no conoce.
 """
 
 from typing import Any
@@ -11,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-# Default Spanish message per code.
+# Mensaje en español por defecto para cada código.
 MESSAGES: dict[str, str] = {
     "not_authenticated": "Tu sesión expiró. Volvé a ingresar.",
     "forbidden": "No tenés permisos para hacer esto.",
@@ -31,7 +32,7 @@ def error_body(code: str, message: str | None = None, **extra: Any) -> dict[str,
 
 
 class AppError(Exception):
-    """Raise from services or dependencies; rendered with the contract format."""
+    """Se lanza desde services o dependencias; se responde con el formato del contrato."""
 
     def __init__(
         self,
@@ -56,7 +57,7 @@ async def _app_error_handler(_: Request, exc: Exception) -> JSONResponse:
 
 async def _validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)
-    # Field paths and error types only: never echo the submitted values (passwords!).
+    # Solo el campo y el tipo de error: nunca se repiten los valores enviados (¡contraseñas!).
     errors = [
         {"field": ".".join(str(part) for part in err["loc"][1:]), "type": err["type"]}
         for err in exc.errors()

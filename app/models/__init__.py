@@ -1,6 +1,6 @@
-"""SQLAlchemy models.
+"""Modelos de SQLAlchemy.
 
-Import every model module here so Alembic can discover it through `Base.metadata`.
+Cada módulo de modelos se importa acá para que Alembic lo encuentre en `Base.metadata`.
 """
 
 from app.db.base import Base

@@ -1,10 +1,10 @@
-"""Management commands.
+"""Comandos de administración.
 
-    uv run python -m app.cli create-admin --email you@example.com --name "Your Name"
+    uv run python -m app.cli create-admin --email you@example.com --name "Tu Nombre"
 
-The password is asked interactively (never as an argument, so it doesn't end up in the
-shell history). The command uses DATABASE_URL, so it works against local Postgres or,
-pointing DATABASE_URL at Neon, against staging.
+La contraseña se pide de forma interactiva (nunca como argumento, para que no quede en el
+historial de la terminal). El comando usa DATABASE_URL, así que funciona contra el Postgres
+local o, apuntando DATABASE_URL a Neon, contra staging.
 """
 
 import argparse

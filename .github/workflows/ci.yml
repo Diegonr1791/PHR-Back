@@ -7,7 +7,7 @@ on:
     branches: [develop]
   workflow_dispatch:
 
-# A new push to the same PR or branch cancels the run in progress.
+# Un push nuevo al mismo PR o rama cancela la corrida en curso.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

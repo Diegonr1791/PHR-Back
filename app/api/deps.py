@@ -1,7 +1,7 @@
-"""Shared route dependencies: database session, settings and the current user.
+"""Dependencias compartidas de las rutas: sesión de base de datos, configuración y usuario actual.
 
-Role, active flag and token_version are read from the database on every request (RN-U8),
-so deactivating a user or changing a password ends existing sessions immediately.
+El rol, el estado activo y token_version se leen de la base en cada request (RN-U8), así
+que desactivar un usuario o cambiar la contraseña cierra al instante las sesiones abiertas.
 """
 
 from typing import Annotated
@@ -24,9 +24,9 @@ async def get_current_user(
     settings: SettingsDep,
     token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
 ) -> User:
-    """Any authenticated, active user, even with something pending (consent, password).
+    """Usuario autenticado y activo, aunque tenga algo pendiente (consentimiento, contraseña).
 
-    Only for `/users/me`, `/auth/logout` and the endpoints that resolve what is pending.
+    Solo para `/users/me`, `/auth/logout` y los endpoints que resuelven lo pendiente.
     """
     claims = decode_session_token(token, settings) if token else None
     if claims is None:
@@ -41,7 +41,7 @@ AnyUser = Annotated[User, Depends(get_current_user)]
 
 
 async def get_ready_user(user: AnyUser) -> User:
-    """Authenticated user with nothing pending. The default for every other endpoint."""
+    """Usuario autenticado sin nada pendiente. Es la dependencia por defecto del resto."""
     if user.consent_required:
         raise AppError(status.HTTP_403_FORBIDDEN, "consent_required")
     if user.must_change_password:

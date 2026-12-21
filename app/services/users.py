@@ -6,7 +6,7 @@ from app.models import User
 
 
 class EmailTakenError(Exception):
-    """Another account already uses this email (API code: `email_taken`)."""
+    """Otra cuenta ya usa este email (código de la API: `email_taken`)."""
 
 
 def normalize_email(email: str) -> str:
@@ -19,9 +19,9 @@ async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
 
 
 async def create_admin(session: AsyncSession, *, email: str, full_name: str, password: str) -> User:
-    """Create the bootstrap admin (local login).
+    """Crea el admin inicial (cuenta local).
 
-    Consent stays empty on purpose: the app asks for it on the first login (RN-U4).
+    El consentimiento queda vacío a propósito: la app lo pide en el primer ingreso (RN-U4).
     """
     validate_password_strength(password)
     if await get_user_by_email(session, email) is not None:

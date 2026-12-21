@@ -19,7 +19,8 @@ API del **Sistema de Historia Clínica Personal (PHR)**: una aplicación de uso 
 
 ## Idiomas
 
-- **Código en inglés**: nombres de variables, funciones, clases, tablas, columnas, endpoints, comentarios en el código y códigos de error.
+- **Código en inglés**: nombres de variables, funciones, clases, tablas, columnas, endpoints y códigos de error.
+- **Comentarios y docstrings en español**, como la documentación.
 - **Documentación, commits y PRs en español**: README, este archivo, descripciones de PR y mensajes de commit.
 - **Errores con el formato del contrato**: `{"code": "invalid_credentials", "message": "..."}`. `code` es estable, en inglés y `snake_case`, y es lo que usa el frontend para elegir su texto. `message` es un texto corto en español de respaldo (`app/core/errors.py`). Se lanzan con `AppError(status, code)`. Los 422 de validación devuelven `errors: [{field, type}]` y **nunca** repiten los valores enviados.
 

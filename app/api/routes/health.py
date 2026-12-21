@@ -13,7 +13,7 @@ router = APIRouter(prefix="/health", tags=["health"])
 
 @router.get("", response_model=HealthResponse)
 async def liveness() -> HealthResponse:
-    """The process is up. Does not touch the database."""
+    """El proceso está levantado. No consulta la base de datos."""
     return HealthResponse(status="ok")
 
 
@@ -25,7 +25,7 @@ async def liveness() -> HealthResponse:
 async def readiness(
     response: Response, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> ReadinessResponse:
-    """The API can reach the database."""
+    """La API llega a la base de datos."""
     try:
         await db.execute(text("SELECT 1"))
     except (SQLAlchemyError, OSError):

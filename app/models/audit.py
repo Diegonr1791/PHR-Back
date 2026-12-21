@@ -17,9 +17,9 @@ AUDIT_ACTIONS: Final = (
 
 
 class AdminAuditLog(Base):
-    """What an admin did to a user. `changes` is `{"field": {"old": ..., "new": ...}}`.
+    """Lo que hizo un admin sobre un usuario. `changes` es `{"campo": {"old": ..., "new": ...}}`.
 
-    Never stores passwords or hashes: a temporary password only leaves the action.
+    Nunca guarda contraseñas ni hashes: de una contraseña temporal solo queda la acción.
     """
 
     __tablename__ = "admin_audit_log"
@@ -28,7 +28,7 @@ class AdminAuditLog(Base):
             "action IN (" + ", ".join(f"'{a}'" for a in AUDIT_ACTIONS) + ")",
             name="action_valid",
         ),
-        # User detail screen: history of one user, newest first.
+        # Pantalla de detalle de usuario: historial de un usuario, del más nuevo al más viejo.
         Index("ix_admin_audit_log_target_created", "target_user_id", text("created_at DESC")),
     )
 

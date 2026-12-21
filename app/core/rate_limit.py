@@ -1,9 +1,9 @@
-"""In-memory sliding-window rate limit per client IP (login, register).
+"""Límite de intentos en memoria, con ventana deslizante por IP del cliente (login, registro).
 
-Enough for a single Render instance: counters reset on restart, which is acceptable for
-5 attempts per minute. The client IP comes from `X-Forwarded-For`, set by the Cloudflare
-Worker and applied by Uvicorn's `--proxy-headers`; requests that skip the Worker are
-already rejected by the proxy secret.
+Alcanza para una sola instancia de Render: los contadores se reinician al reiniciar, algo
+aceptable para 5 intentos por minuto. La IP del cliente viene de `X-Forwarded-For`, que pone
+el Worker de Cloudflare y aplica `--proxy-headers` de Uvicorn; las peticiones que no pasan
+por el Worker ya las rechaza el secreto del proxy.
 """
 
 import time
@@ -22,7 +22,7 @@ class RateLimiter:
         self._hits: defaultdict[str, deque[float]] = defaultdict(deque)
 
     def hit(self, key: str, now: float | None = None) -> float | None:
-        """Register an attempt. Returns None if allowed, or seconds until the next one is."""
+        """Registra un intento. Devuelve None si se permite, o los segundos hasta el próximo."""
         now = time.monotonic() if now is None else now
         hits = self._hits[key]
         while hits and now - hits[0] >= self.window:
@@ -41,7 +41,7 @@ def client_ip(request: Request) -> str:
 
 
 def rate_limit(limiter: RateLimiter, scope: str) -> Callable[[Request], Awaitable[None]]:
-    """Build a route dependency: `dependencies=[Depends(rate_limit(auth_limiter, "login"))]`."""
+    """Arma una dependencia de ruta: `dependencies=[Depends(rate_limit(auth_limiter, "login"))]`."""
 
     async def dependency(request: Request) -> None:
         retry_after = limiter.hit(f"{scope}:{client_ip(request)}")
@@ -55,5 +55,5 @@ def rate_limit(limiter: RateLimiter, scope: str) -> Callable[[Request], Awaitabl
     return dependency
 
 
-# Shared by login and register: 5 attempts per minute per IP.
+# Compartido por login y registro: 5 intentos por minuto por IP.
 auth_limiter = RateLimiter(limit=5, window_seconds=60)

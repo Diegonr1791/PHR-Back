@@ -18,10 +18,10 @@ async def client() -> AsyncIterator[AsyncClient]:
 
 @pytest.fixture(scope="session")
 async def db_engine() -> AsyncIterator[AsyncEngine]:
-    """Engine against DATABASE_URL (Postgres from docker compose locally, a service in CI).
+    """Engine contra DATABASE_URL (Postgres de docker compose en local, un servicio en el CI).
 
-    Creates any missing table so tests also run on a database without migrations;
-    whether migrations match the models is checked by `alembic check` in CI.
+    Crea las tablas que falten para que los tests corran también en una base sin migraciones;
+    que las migraciones coincidan con los modelos lo controla `alembic check` en el CI.
     """
     engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
     async with engine.begin() as conn:
@@ -32,7 +32,7 @@ async def db_engine() -> AsyncIterator[AsyncEngine]:
 
 @pytest.fixture
 async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
-    """A session whose changes are rolled back after each test, commits included."""
+    """Una sesión cuyos cambios se revierten después de cada test, commits incluidos."""
     async with db_engine.connect() as conn:
         transaction = await conn.begin()
         session = AsyncSession(

@@ -1,6 +1,6 @@
-"""Session cookie, CSRF, rate limit, current-user dependencies and error format.
+"""Cookie de sesión, CSRF, límite de intentos, dependencias de usuario actual y formato de errores.
 
-The real endpoints arrive in the next step; here a few probe routes use the dependencies.
+Los endpoints reales llegan en el próximo paso; acá unas rutas de prueba usan las dependencias.
 """
 
 import uuid
@@ -104,7 +104,7 @@ def login_as(client: AsyncClient, user: User) -> None:
     client.cookies.set(SESSION_COOKIE, create_session_token(user.id, user.token_version, SETTINGS))
 
 
-# --- Session token ---------------------------------------------------------------
+# --- Token de sesión ---------------------------------------------------------------
 
 
 def test_token_round_trip() -> None:
@@ -153,7 +153,7 @@ def test_session_cookie_attributes() -> None:
     assert "domain" not in header
 
 
-# --- Current user ----------------------------------------------------------------
+# --- Usuario actual ----------------------------------------------------------------
 
 
 async def test_without_cookie_is_not_authenticated(client: AsyncClient) -> None:
@@ -179,7 +179,7 @@ async def test_valid_session(client: AsyncClient, db_session: AsyncSession) -> N
 async def test_old_token_version_is_rejected(client: AsyncClient, db_session: AsyncSession) -> None:
     user = await make_user(db_session)
     login_as(client, user)
-    user.token_version += 1  # e.g. password changed elsewhere
+    user.token_version += 1  # p. ej., cambió la contraseña en otro lado
     await db_session.flush()
 
     response = await client.get("/probe/any")
@@ -223,7 +223,7 @@ async def test_pending_accounts(
 
     assert ready.status_code == 403
     assert ready.json()["code"] == code
-    assert any_.status_code == 200  # /users/me and friends still work
+    assert any_.status_code == 200  # /users/me y similares siguen funcionando
 
 
 async def test_admin_only(client: AsyncClient, db_session: AsyncSession) -> None:
@@ -276,7 +276,7 @@ async def test_safe_methods_skip_csrf(client: AsyncClient, db_session: AsyncSess
     assert (await client.get("/probe/ready")).status_code == 200
 
 
-# --- Rate limit ------------------------------------------------------------------
+# --- Límite de intentos ------------------------------------------------------------------
 
 
 def test_rate_limiter_window() -> None:
@@ -284,7 +284,7 @@ def test_rate_limiter_window() -> None:
 
     assert limiter.hit("ip", now=0) is None
     assert limiter.hit("ip", now=10) is None
-    assert limiter.hit("ip", now=20) == 40  # oldest hit expires at t=60
+    assert limiter.hit("ip", now=20) == 40  # el intento más viejo vence en t=60
     assert limiter.hit("other-ip", now=20) is None
     assert limiter.hit("ip", now=60) is None
 
@@ -303,7 +303,7 @@ async def test_sixth_attempt_in_a_minute_is_blocked(client: AsyncClient) -> None
     assert 1 <= int(blocked.headers["retry-after"]) <= 60
 
 
-# --- Error format ----------------------------------------------------------------
+# --- Formato de errores ----------------------------------------------------------------
 
 
 async def test_unknown_route_uses_the_error_format(client: AsyncClient) -> None:

@@ -1,8 +1,9 @@
-"""CSRF protection by double submit.
+"""Protección CSRF por double submit.
 
-`GET /auth/csrf` sets a random `csrf_token` cookie that JavaScript can read. Every unsafe
-request (POST, PUT, PATCH, DELETE), login included, must echo it in `X-CSRF-Token`. A
-cross-site page can make the browser send the cookie but cannot read it to set the header.
+`GET /auth/csrf` pone una cookie `csrf_token` aleatoria que JavaScript puede leer. Toda
+petición que modifica datos (POST, PUT, PATCH, DELETE), login incluido, tiene que repetirla
+en `X-CSRF-Token`. Una página de otro sitio puede hacer que el navegador mande la cookie,
+pero no puede leerla para poner el header.
 """
 
 import hmac
@@ -26,7 +27,7 @@ def issue_csrf_cookie(response: Response, settings: Settings) -> str:
         token,
         max_age=settings.session_days * 24 * 3600,
         path="/",
-        httponly=False,  # the frontend reads it to send the header
+        httponly=False,  # el frontend la lee para mandar el header
         secure=settings.cookie_secure,
         samesite="lax",
     )
@@ -38,7 +39,7 @@ async def require_csrf(
     csrf_cookie: Annotated[str | None, Cookie(alias=CSRF_COOKIE)] = None,
     csrf_header: Annotated[str | None, Header(alias=CSRF_HEADER)] = None,
 ) -> None:
-    """Router-level dependency: checks unsafe methods, lets safe ones through."""
+    """Dependencia de router: controla los métodos que modifican datos y deja pasar el resto."""
     if request.method in SAFE_METHODS:
         return
     if (

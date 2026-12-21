@@ -6,18 +6,18 @@ from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_SECRET_LENGTH = 32
-# Only for ENVIRONMENT=local: lets the app run without configuring a secret.
+# Solo para ENVIRONMENT=local: permite levantar la app sin configurar un secreto.
 LOCAL_JWT_SECRET = "local-development-only-jwt-secret-not-for-real-use"
 
-# libpq query params that asyncpg does not understand.
+# Parámetros de libpq en la URL que asyncpg no entiende.
 _UNSUPPORTED_DB_PARAMS = {"sslmode", "channel_binding"}
 
 
 def normalize_database_url(url: str) -> str:
-    """Accept a plain libpq URL (as Neon shows it) and adapt it to SQLAlchemy + asyncpg.
+    """Acepta una URL de libpq (como la muestra Neon) y la adapta a SQLAlchemy + asyncpg.
 
     - `postgres://` / `postgresql://` -> `postgresql+asyncpg://`
-    - `sslmode=require` -> `ssl=require`; `channel_binding` is dropped.
+    - `sslmode=require` -> `ssl=require`; `channel_binding` se descarta.
     """
     parts = urlsplit(url)
     scheme = parts.scheme
@@ -34,7 +34,7 @@ def normalize_database_url(url: str) -> str:
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables (and `.env` in local)."""
+    """Configuración de la app, leída de variables de entorno (y de `.env` en local)."""
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -42,21 +42,21 @@ class Settings(BaseSettings):
     app_name: str = "PHR API"
     log_level: str = "INFO"
 
-    # Plain `postgresql://...?sslmode=require` URLs are accepted and normalized.
+    # Se aceptan URLs `postgresql://...?sslmode=require` y se normalizan.
     database_url: str = "postgresql+asyncpg://phr:phr@localhost:5432/phr"
 
-    # Shared secret sent by the Cloudflare Worker in `X-Proxy-Secret`. Required outside local.
+    # Secreto que manda el Worker de Cloudflare en `X-Proxy-Secret`. Obligatorio fuera de local.
     proxy_secret: str | None = None
 
-    # Signs the session JWT. Required outside local; in local a fixed dev value is used.
+    # Firma el JWT de la sesión. Obligatorio fuera de local; en local usa un valor fijo.
     jwt_secret: str | None = None
     session_days: int = 7
 
-    # Registration with email/password and first Google login. Closed in staging.
+    # Registro con email y contraseña, y primer ingreso con Google. Cerrado en staging.
     registration_enabled: bool = True
-    # OAuth client ID of the web app (public value, also sent to the frontend).
+    # Client ID de OAuth de la web (valor público, también se le pasa al frontend).
     google_client_id: str | None = None
-    # Version of the terms the user accepts; bump it to ask everyone again.
+    # Versión de los términos aceptados; cambiarla vuelve a pedir el consentimiento a todos.
     terms_version: str = "2026-12"
 
     @field_validator("database_url")
@@ -92,7 +92,7 @@ class Settings(BaseSettings):
 
     @property
     def cookie_secure(self) -> bool:
-        # Local runs on plain http://localhost; everything else is HTTPS.
+        # Local corre en http://localhost sin TLS; todo lo demás es HTTPS.
         return not self.is_local
 
 

@@ -31,14 +31,14 @@ class User(Base):
     __table_args__ = (
         CheckConstraint(_in("role", ROLES), name="role_valid"),
         CheckConstraint(_in("auth_provider", AUTH_PROVIDERS), name="auth_provider_valid"),
-        # Emails are stored normalized (strip + lower) so the unique index is case-insensitive.
+        # Emails normalizados (strip + lower): el índice único no distingue mayúsculas.
         CheckConstraint("email = lower(btrim(email))", name="email_normalized"),
-        # A local login needs a password hash; a Google login needs the Google subject.
+        # Una cuenta local necesita el hash de la contraseña; una de Google, el subject de Google.
         CheckConstraint(
             "auth_provider = 'google' OR hashed_password IS NOT NULL", name="local_has_password"
         ),
         CheckConstraint("auth_provider = 'local' OR google_sub IS NOT NULL", name="google_has_sub"),
-        # Deactivation data is filled exactly when the account is inactive.
+        # Los datos de desactivación están cargados si y solo si la cuenta está inactiva.
         CheckConstraint(
             "is_active OR deactivated_at IS NOT NULL", name="inactive_has_deactivated_at"
         ),

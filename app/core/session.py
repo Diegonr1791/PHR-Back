@@ -1,4 +1,4 @@
-"""Session: a JWT with only `sub` (user id) and `tv` (token_version) in an httpOnly cookie."""
+"""Sesión: un JWT con solo `sub` (id del usuario) y `tv` (token_version) en una cookie httpOnly."""
 
 import uuid
 from dataclasses import dataclass
@@ -31,7 +31,7 @@ def create_session_token(user_id: uuid.UUID, token_version: int, settings: Setti
 
 
 def decode_session_token(token: str, settings: Settings) -> SessionClaims | None:
-    """Return the claims, or None if the token is invalid, tampered or expired."""
+    """Devuelve los claims, o None si el token es inválido, fue alterado o venció."""
     try:
         payload = jwt.decode(
             token,
@@ -45,7 +45,7 @@ def decode_session_token(token: str, settings: Settings) -> SessionClaims | None
 
 
 def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
-    # No `domain`: the cookie stays bound to the host serving the page (the Worker's).
+    # Sin `domain`: la cookie queda atada al host que sirve la página (el del Worker).
     response.set_cookie(
         SESSION_COOKIE,
         token,

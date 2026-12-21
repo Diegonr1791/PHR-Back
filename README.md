@@ -35,6 +35,7 @@ El primer módulo en construcción es **Usuarios y Administración**: registro, 
 | Base de datos | PostgreSQL 16 (Neon en staging) |
 | ORM y migraciones | SQLAlchemy 2 (async, driver asyncpg) + Alembic |
 | Configuración | pydantic-settings (variables de entorno y `.env`) |
+| Contraseñas | bcrypt |
 | Dependencias | [uv](https://docs.astral.sh/uv/) con `uv.lock` |
 | Lint y formato | Ruff |
 | Tipado | mypy (modo estricto) |
@@ -155,9 +156,17 @@ Muestra los contenedores del proyecto. Esperá a que `db` diga `healthy` (tarda 
 uv run alembic upgrade head
 ```
 
-`uv run` ejecuta el comando dentro del entorno virtual del proyecto. `alembic upgrade head` aplica todas las migraciones pendientes hasta la última (`head`), creando o actualizando las tablas. Hoy no hay migraciones todavía, así que solo crea la tabla interna `alembic_version`. Corré este comando cada vez que bajes cambios que traigan migraciones nuevas.
+`uv run` ejecuta el comando dentro del entorno virtual del proyecto. `alembic upgrade head` aplica todas las migraciones pendientes hasta la última (`head`), creando o actualizando las tablas. Crea las tablas `users` y `admin_audit_log`, más la tabla interna `alembic_version`. Corré este comando cada vez que bajes cambios que traigan migraciones nuevas.
 
-**6. Levantar la API**
+**6. Crear tu usuario administrador (solo la primera vez)**
+
+```bash
+uv run python -m app.cli create-admin --email tu@email.com --name "Tu Nombre"
+```
+
+Crea una cuenta con rol `admin` e inicio de sesión con email y contraseña. La contraseña te la pide por teclado (dos veces y sin mostrarla), así no queda en el historial de la terminal. Tiene que tener al menos 10 caracteres, una letra y un número. Si el email ya existe, el comando avisa y no cambia nada. El consentimiento queda pendiente a propósito: la app lo pide en el primer ingreso.
+
+**7. Levantar la API**
 
 ```bash
 uv run uvicorn app.main:app --reload --port 8000
@@ -165,7 +174,7 @@ uv run uvicorn app.main:app --reload --port 8000
 
 Arranca el servidor Uvicorn con la app definida en `app/main.py`. `--reload` reinicia el servidor automáticamente cada vez que guardás un archivo. `--port 8000` es el puerto que espera el frontend en local (su proxy de Vite manda `/api` a `localhost:8000`).
 
-**7. Probar que funciona**
+**8. Probar que funciona**
 
 ```bash
 curl http://localhost:8000/health
@@ -176,7 +185,7 @@ El primero responde `{"status":"ok"}` si el proceso está vivo. El segundo respo
 
 También podés abrir la documentación interactiva en <http://localhost:8000/docs>, donde se ven y prueban todos los endpoints.
 
-**8. Apagar todo al terminar**
+**9. Apagar todo al terminar**
 
 ```bash
 # En la terminal de la API: Ctrl + C
@@ -273,7 +282,7 @@ uv run pytest
 uv run pytest -v
 ```
 
-Los tests actuales no necesitan Postgres. Cuando lleguen los tests de autenticación (Fase 6) van a usar la base local de Docker; en el CI usan un Postgres 16 de servicio.
+Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que estar levantado (`docker compose up -d db`). Cada test corre dentro de una transacción que se revierte al terminar, así que no deja datos en tu base local. En el CI usan un Postgres 16 de servicio.
 
 ## Endpoints disponibles
 
@@ -304,6 +313,16 @@ La configuración del servicio está versionada en [`render.yaml`](render.yaml) 
 - Variables: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_URL` (se carga a mano en el panel) y `PROXY_SECRET` (Render genera un valor aleatorio).
 
 Cambios en `render.yaml` se aplican al mergear en `develop` (Render sincroniza el Blueprint).
+
+### Crear el admin en staging
+
+Render Free no tiene consola, así que el comando se corre **desde tu máquina apuntando a Neon**. Primero mergeá a `develop` y esperá a que Render despliegue (el arranque aplica las migraciones). Después:
+
+```bash
+DATABASE_URL='<URL de conexión directa de Neon>' uv run python -m app.cli create-admin --email tu@email.com --name "Tu Nombre"
+```
+
+La variable vale solo para ese comando y no queda guardada en `.env`. Las comillas simples evitan que la terminal interprete los `&` de la URL.
 
 ### Seguridad del acceso
 

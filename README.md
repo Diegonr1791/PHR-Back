@@ -230,10 +230,15 @@ Se leen del entorno del sistema o del archivo `.env` (en ese orden de prioridad)
 | `ENVIRONMENT` | No | `local` | `local`, `staging` o `production`. En `production` se apagan `/docs` y `/openapi.json` |
 | `DATABASE_URL` | Sí fuera de local | `postgresql+asyncpg://phr:phr@localhost:5432/phr` | Conexión a Postgres. Acepta la URL tal como la muestra Neon (`postgresql://...?sslmode=require`): la app la adapta sola al driver asyncpg |
 | `LOG_LEVEL` | No | `INFO` | Nivel de logs |
-| `PROXY_SECRET` | Sí en staging y production (mínimo 32 caracteres) | vacío | Secreto que envía la Pages Function de Cloudflare en `X-Proxy-Secret`. Fuera de local, la API rechaza con `403` toda petición que no lo traiga (salvo `GET /health`) y no arranca si falta. En local no se usa |
+| `PROXY_SECRET` | Sí en staging y production (mínimo 32 caracteres) | vacío | Secreto que envía el Worker de Cloudflare en `X-Proxy-Secret`. Fuera de local, la API rechaza con `403` toda petición que no lo traiga (salvo `GET /health`) y no arranca si falta. En local no se usa |
+| `JWT_SECRET` | Sí en staging y production (mínimo 32 caracteres) | vacío (en local usa una clave fija de desarrollo) | Clave para firmar el JWT de la sesión. En Render se genera sola (`generateValue`). Cambiarla cierra todas las sesiones |
+| `SESSION_DAYS` | No | `7` | Días de validez de la sesión (cookie `access_token`) |
+| `REGISTRATION_ENABLED` | No | `true` | Con `false` el registro responde `registration_closed`. En staging está en `false` |
+| `GOOGLE_CLIENT_ID` | Para login con Google | vacío | Client ID de OAuth de Google. Es público, no es un secreto |
+| `TERMS_VERSION` | No | `2026-12` | Versión de los términos que se guarda al aceptar el consentimiento |
 | `PORT` | No | `8000` | Puerto del contenedor. Render lo define solo |
 
-Las variables de autenticación (`JWT_SECRET`, `GOOGLE_CLIENT_ID`, `REGISTRATION_ENABLED`, etc.) se agregan en la Fase 6.
+Los errores de la API tienen el formato `{"code": "...", "message": "..."}` (ver `app/core/errors.py`).
 
 ## Migraciones de base de datos
 

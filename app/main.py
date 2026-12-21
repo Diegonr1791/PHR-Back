@@ -2,10 +2,12 @@ from fastapi import FastAPI
 
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
+from app.core.errors import register_error_handlers
 from app.core.proxy_secret import ProxySecretMiddleware
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    custom_settings = settings is not None
     settings = settings or get_settings()
     app = FastAPI(
         title=settings.app_name,
@@ -14,6 +16,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url="/openapi.json" if settings.environment != "production" else None,
     )
+    if custom_settings:
+        # Routes read settings through Depends(get_settings): keep them consistent.
+        app.dependency_overrides[get_settings] = lambda: settings
+    register_error_handlers(app)
     app.include_router(api_router)
 
     if not settings.is_local:

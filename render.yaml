@@ -26,6 +26,17 @@ services:
       # URL de conexión directa de Neon (sin pooler). Se pega en el panel al crear el Blueprint.
       - key: DATABASE_URL
         sync: false
-      # Secreto compartido con la Pages Function de Cloudflare. Render genera un valor aleatorio.
+      # Secreto compartido con el Worker de Cloudflare. Render genera un valor aleatorio.
       - key: PROXY_SECRET
         generateValue: true
+      # Firma de la cookie de sesión. Render genera un valor aleatorio.
+      - key: JWT_SECRET
+        generateValue: true
+      # Staging no acepta registros nuevos: las cuentas las crea el admin.
+      - key: REGISTRATION_ENABLED
+        value: "false"
+      # Client ID de OAuth de Google (valor público, no es secreto).
+      - key: GOOGLE_CLIENT_ID
+        value: 647328338798-ggi9jcj90p88us76uobhd6e5ftsa7bb8.apps.googleusercontent.com
+      - key: TERMS_VERSION
+        value: "2026-12"

@@ -3,17 +3,19 @@ import json
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.core.errors import error_body
+
 # Render's health check calls the service directly, so liveness stays open.
 # It reveals nothing beyond "the process is up".
 PUBLIC_PATHS = frozenset({"/health"})
 
-_FORBIDDEN_BODY = json.dumps({"detail": "forbidden"}).encode()
+_FORBIDDEN_BODY = json.dumps(error_body("forbidden")).encode()
 
 
 class ProxySecretMiddleware:
-    """Reject any request that did not come through the Cloudflare Pages Function.
+    """Reject any request that did not come through the Cloudflare Worker.
 
-    The Function adds `X-Proxy-Secret`; requests that hit Render directly don't have it.
+    The Worker adds `X-Proxy-Secret`; requests that hit Render directly don't have it.
     Pure ASGI (not BaseHTTPMiddleware) so it adds no overhead to streaming responses.
     """
 
@@ -38,7 +40,7 @@ class ProxySecretMiddleware:
                 "type": "http.response.start",
                 "status": 403,
                 "headers": [
-                    (b"content-type", b"application/json"),
+                    (b"content-type", b"application/json; charset=utf-8"),
                     (b"content-length", str(len(_FORBIDDEN_BODY)).encode()),
                 ],
             }

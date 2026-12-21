@@ -26,6 +26,7 @@ MESSAGES: dict[str, str] = {
     "invalid_credentials": "Email o contraseña incorrectos.",
     "use_google_login": "Esta cuenta ingresa con Google.",
     "account_disabled": "Tu cuenta está desactivada.",
+    "invalid_google_token": "No pudimos validar tu cuenta de Google. Intentá de nuevo.",
     "no_local_password": "Tu cuenta no tiene contraseña: ingresás con Google.",
     "wrong_password": "La contraseña actual no es correcta.",
     "validation_error": "Revisá los datos ingresados.",

@@ -11,12 +11,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
+from app.core.google import GoogleVerifier, get_google_verifier
 from app.core.session import SESSION_COOKIE, decode_session_token
 from app.db.session import get_db
 from app.models import User
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+
+
+def _google_verifier(settings: SettingsDep) -> GoogleVerifier:
+    return get_google_verifier(settings)
+
+
+GoogleVerifierDep = Annotated[GoogleVerifier, Depends(_google_verifier)]
 
 
 async def get_current_user(

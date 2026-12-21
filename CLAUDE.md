@@ -27,7 +27,7 @@ API del **Sistema de Historia Clínica Personal (PHR)**: una aplicación de uso 
 
 Python 3.12 · FastAPI · SQLAlchemy 2 async (asyncpg) · Alembic · Pydantic v2 · pydantic-settings · uv · Ruff · mypy estricto · pytest. Postgres 16 (Neon en staging), Docker en Render.
 
-Para la autenticación (Fase 6) están definidos: PyJWT, passlib con bcrypt, google-auth y slowapi.
+Para la autenticación (Fase 6): bcrypt (directo, sin passlib, que está sin mantenimiento), PyJWT, google-auth y slowapi. Política de contraseñas en `app/core/passwords.py`: mínimo 10 caracteres, al menos una letra y un número, máximo 72 bytes.
 
 ## Comandos
 
@@ -40,7 +40,8 @@ uv run uvicorn app.main:app --reload --port 8000 # levantar la API
 uv run ruff check .                              # lint
 uv run ruff format .                             # formato
 uv run mypy app tests alembic/env.py             # tipos
-uv run pytest                                    # tests
+uv run pytest                                    # tests  (necesita Postgres levantado)
+uv run python -m app.cli create-admin --email ... --name "..."  # admin inicial
 ```
 
 ## Arquitectura

@@ -1,0 +1,40 @@
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.passwords import hash_password, validate_password_strength
+from app.models import User
+
+
+class EmailTakenError(Exception):
+    """Another account already uses this email (API code: `email_taken`)."""
+
+
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
+    result = await session.execute(select(User).where(User.email == normalize_email(email)))
+    return result.scalar_one_or_none()
+
+
+async def create_admin(session: AsyncSession, *, email: str, full_name: str, password: str) -> User:
+    """Create the bootstrap admin (local login).
+
+    Consent stays empty on purpose: the app asks for it on the first login (RN-U4).
+    """
+    validate_password_strength(password)
+    if await get_user_by_email(session, email) is not None:
+        raise EmailTakenError(email)
+
+    user = User(
+        email=normalize_email(email),
+        full_name=full_name.strip(),
+        hashed_password=hash_password(password),
+        auth_provider="local",
+        role="admin",
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    return user

@@ -1,0 +1,305 @@
+# PHR-Back
+
+API del **Sistema de Historia Clínica Personal (PHR)**. Este repositorio tiene solo el backend; el frontend web vive en [PHR-Front](https://github.com/Diegonr1791/PHR-Front).
+
+El primer módulo en construcción es **Usuarios y Administración**: registro, login con email o Google, perfil, cambio de contraseña y panel de administración.
+
+> Estado: base del proyecto (Fase 3). Por ahora la API solo expone los endpoints de salud. La autenticación llega en la Fase 6.
+
+---
+
+## Índice
+
+1. [Stack](#stack)
+2. [Estructura del proyecto](#estructura-del-proyecto)
+3. [Requisitos](#requisitos)
+4. [Levantar el proyecto en local](#levantar-el-proyecto-en-local)
+5. [Variables de entorno](#variables-de-entorno)
+6. [Migraciones de base de datos](#migraciones-de-base-de-datos)
+7. [Calidad de código y tests](#calidad-de-código-y-tests)
+8. [Endpoints disponibles](#endpoints-disponibles)
+9. [Ambientes y despliegue](#ambientes-y-despliegue)
+10. [Problemas comunes](#problemas-comunes)
+
+---
+
+## Stack
+
+| Pieza | Herramienta |
+|---|---|
+| Lenguaje | Python 3.12 |
+| Framework web | FastAPI + Uvicorn |
+| Base de datos | PostgreSQL 16 (Neon en staging) |
+| ORM y migraciones | SQLAlchemy 2 (async, driver asyncpg) + Alembic |
+| Configuración | pydantic-settings (variables de entorno y `.env`) |
+| Dependencias | [uv](https://docs.astral.sh/uv/) con `uv.lock` |
+| Lint y formato | Ruff |
+| Tipado | mypy (modo estricto) |
+| Tests | pytest + pytest-asyncio + httpx |
+| Contenedor | Docker (desplegado en Render) |
+
+## Estructura del proyecto
+
+```
+phr-back/
+├── app/
+│   ├── main.py            # Crea la app FastAPI y registra los routers
+│   ├── api/
+│   │   ├── router.py      # Router raíz: junta los routers de cada recurso
+│   │   └── routes/        # Un archivo por recurso (health.py, luego auth.py, users.py...)
+│   ├── core/
+│   │   └── config.py      # Settings: lee las variables de entorno
+│   ├── db/
+│   │   ├── base.py        # Base declarativa con convención de nombres de constraints
+│   │   └── session.py     # Engine async y dependencia get_db()
+│   ├── models/            # Modelos SQLAlchemy (tablas)
+│   ├── schemas/           # Modelos Pydantic de entrada y salida
+│   └── services/          # Lógica de negocio (las rutas no hablan directo con la DB)
+├── alembic/               # Migraciones (env.py async + versions/)
+├── scripts/start.sh       # Arranque del contenedor: migra y levanta Uvicorn
+├── tests/                 # Tests con pytest
+├── Dockerfile
+├── docker-compose.yml     # Postgres (y opcionalmente la API) para desarrollo
+├── pyproject.toml         # Dependencias y configuración de ruff, mypy y pytest
+└── uv.lock                # Versiones exactas de todas las dependencias
+```
+
+El flujo de una petición es: `routes` recibe y valida con `schemas`, llama a `services`, y `services` usa `models` a través de la sesión de `db`.
+
+## Requisitos
+
+Necesitás tener instalado:
+
+| Herramienta | Versión | Para qué |
+|---|---|---|
+| [Git](https://git-scm.com/) | cualquiera reciente | Clonar el repo |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | 0.11 o superior | Instalar Python 3.12 y las dependencias. No hace falta instalar Python aparte: uv lo descarga solo |
+| [Docker Desktop](https://www.docker.com/products/docker-desktop/) (o Docker Engine + Compose) | 24 o superior | Correr Postgres en local sin instalarlo |
+
+Para instalar uv:
+
+```bash
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Windows (PowerShell)
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Comprobá que todo esté disponible:
+
+```bash
+uv --version
+docker --version
+docker compose version
+```
+
+Cada comando imprime la versión instalada. Si alguno dice "command not found", falta instalar esa herramienta.
+
+## Levantar el proyecto en local
+
+Hay dos formas. La **opción A** es la recomendada para desarrollar, porque la API se recarga sola al guardar cambios. La **opción B** sirve para probar la imagen Docker tal como corre en Render.
+
+### Opción A: API con uv y Postgres en Docker (recomendada)
+
+**1. Clonar el repositorio y entrar a la carpeta**
+
+```bash
+git clone https://github.com/Diegonr1791/PHR-Back.git
+cd PHR-Back
+```
+
+Descarga el código en una carpeta `PHR-Back` y te posiciona dentro.
+
+**2. Crear tu archivo de variables de entorno**
+
+```bash
+cp .env.example .env
+```
+
+Copia la plantilla `.env.example` a `.env`, que es el archivo que lee la API al arrancar. Los valores por defecto ya apuntan al Postgres de `docker-compose.yml`, así que no hace falta cambiar nada para empezar. `.env` está en `.gitignore` y nunca se sube al repo.
+
+En Windows (PowerShell) el equivalente es `Copy-Item .env.example .env`.
+
+**3. Instalar Python y las dependencias**
+
+```bash
+uv sync
+```
+
+Lee `pyproject.toml` y `uv.lock`, descarga Python 3.12 si no lo tenés, crea el entorno virtual en `.venv/` e instala las dependencias exactas del lock, incluidas las de desarrollo (ruff, mypy, pytest). Volvé a correrlo cada vez que alguien cambie las dependencias.
+
+**4. Levantar Postgres**
+
+```bash
+docker compose up -d db
+```
+
+Arranca solo el servicio `db` de `docker-compose.yml`: un Postgres 16 con usuario `phr`, contraseña `phr` y base `phr`, escuchando en `localhost:5432`. `-d` lo deja corriendo en segundo plano. Los datos se guardan en el volumen `pgdata`, así que sobreviven a reinicios.
+
+Para comprobar que está listo:
+
+```bash
+docker compose ps
+```
+
+Muestra los contenedores del proyecto. Esperá a que `db` diga `healthy` (tarda unos segundos la primera vez).
+
+**5. Aplicar las migraciones**
+
+```bash
+uv run alembic upgrade head
+```
+
+`uv run` ejecuta el comando dentro del entorno virtual del proyecto. `alembic upgrade head` aplica todas las migraciones pendientes hasta la última (`head`), creando o actualizando las tablas. Hoy no hay migraciones todavía, así que solo crea la tabla interna `alembic_version`. Corré este comando cada vez que bajes cambios que traigan migraciones nuevas.
+
+**6. Levantar la API**
+
+```bash
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+Arranca el servidor Uvicorn con la app definida en `app/main.py`. `--reload` reinicia el servidor automáticamente cada vez que guardás un archivo. `--port 8000` es el puerto que espera el frontend en local (su proxy de Vite manda `/api` a `localhost:8000`).
+
+**7. Probar que funciona**
+
+```bash
+curl http://localhost:8000/health
+curl http://localhost:8000/health/ready
+```
+
+El primero responde `{"status":"ok"}` si el proceso está vivo. El segundo responde `{"status":"ok","database":"ok"}` si además llega a Postgres; si la base está apagada devuelve `503`.
+
+También podés abrir la documentación interactiva en <http://localhost:8000/docs>, donde se ven y prueban todos los endpoints.
+
+**8. Apagar todo al terminar**
+
+```bash
+# En la terminal de la API: Ctrl + C
+docker compose stop
+```
+
+`Ctrl + C` corta Uvicorn. `docker compose stop` detiene Postgres sin borrar los datos; la próxima vez arrancás desde el paso 4.
+
+Si querés borrar la base y empezar de cero:
+
+```bash
+docker compose down -v
+```
+
+`down` elimina los contenedores y `-v` también el volumen `pgdata`, o sea **todos los datos locales**.
+
+### Opción B: todo en Docker
+
+```bash
+cp .env.example .env        # solo la primera vez
+docker compose up --build
+```
+
+`--build` construye la imagen de la API con el `Dockerfile` y después levanta `db` y `api`. La API espera a que Postgres esté sano, corre `alembic upgrade head` (ver `scripts/start.sh`) y queda en <http://localhost:8000>. Los logs de ambos servicios se ven en la misma terminal; `Ctrl + C` los detiene.
+
+En esta opción no hay recarga automática: después de cambiar código hay que volver a correr `docker compose up --build`.
+
+### Resumen rápido (ya configurado)
+
+```bash
+docker compose up -d db
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+## Variables de entorno
+
+Se leen del entorno del sistema o del archivo `.env` (en ese orden de prioridad). Plantilla: [`.env.example`](.env.example).
+
+| Variable | Obligatoria | Valor por defecto | Descripción |
+|---|---|---|---|
+| `ENVIRONMENT` | No | `local` | `local`, `staging` o `production`. En `production` se apagan `/docs` y `/openapi.json` |
+| `DATABASE_URL` | Sí fuera de local | `postgresql+asyncpg://phr:phr@localhost:5432/phr` | Conexión a Postgres. Debe usar el driver `postgresql+asyncpg://` |
+| `LOG_LEVEL` | No | `INFO` | Nivel de logs |
+| `PROXY_SECRET` | Sí en staging y production | vacío | Secreto que envía la Pages Function de Cloudflare en `X-Proxy-Secret`. En local no se usa. Se valida a partir de la Fase 5 |
+| `PORT` | No | `8000` | Puerto del contenedor. Render lo define solo |
+
+Las variables de autenticación (`JWT_SECRET`, `GOOGLE_CLIENT_ID`, `REGISTRATION_ENABLED`, etc.) se agregan en la Fase 6.
+
+## Migraciones de base de datos
+
+Las migraciones viven en `alembic/versions/`. Alembic toma la URL de `DATABASE_URL`, así que siempre corren contra la base de tu `.env`.
+
+```bash
+# Crear una migración nueva comparando los modelos con la base actual
+uv run alembic revision --autogenerate -m "create users table"
+
+# Aplicar todas las migraciones pendientes
+uv run alembic upgrade head
+
+# Revertir la última migración aplicada
+uv run alembic downgrade -1
+
+# Ver en qué migración está la base
+uv run alembic current
+
+# Ver el historial de migraciones
+uv run alembic history
+```
+
+Para que `--autogenerate` detecte un modelo nuevo, el módulo del modelo tiene que estar importado en `app/models/__init__.py`. Revisá siempre el archivo generado antes de commitearlo: Alembic no detecta todo (por ejemplo, renombres de columnas).
+
+## Calidad de código y tests
+
+Son los mismos chequeos que va a correr el CI (Fase 4). Conviene correrlos antes de cada push.
+
+```bash
+# Lint: busca errores y malas prácticas
+uv run ruff check .
+
+# Lint corrigiendo automáticamente lo que se pueda
+uv run ruff check . --fix
+
+# Formato: reescribe los archivos con el estilo del proyecto
+uv run ruff format .
+
+# Tipado estático estricto
+uv run mypy app tests alembic/env.py
+
+# Tests
+uv run pytest
+
+# Tests con detalle de cada uno
+uv run pytest -v
+```
+
+Los tests actuales no necesitan Postgres. Cuando lleguen los tests de autenticación (Fase 6) van a usar la base local de Docker.
+
+## Endpoints disponibles
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/health` | El proceso está vivo. No consulta la base. Lo usa Render como health check |
+| `GET` | `/health/ready` | La API llega a la base. `200` si está bien, `503` si no |
+| `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
+
+En staging, el frontend llama a la API por `https://<proyecto>.pages.dev/api/...` y la Pages Function reenvía a Render quitando el prefijo `/api`. Por eso las rutas del backend no llevan `/api`.
+
+## Ambientes y despliegue
+
+| Ambiente | API | Base de datos |
+|---|---|---|
+| Local | `uv run uvicorn` o `docker compose` | Postgres en Docker |
+| Staging | Render (Docker, plan Free) | Neon (plan Free) |
+
+El contenedor ejecuta `scripts/start.sh`, que aplica las migraciones y luego levanta Uvicorn en el puerto `PORT`. La configuración de Render y Neon se hace en la Fase 5.
+
+En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera petición después de eso puede tardar alrededor de un minuto. El frontend muestra el estado "Servidor despertando" mientras tanto.
+
+## Problemas comunes
+
+**`connection refused` al correr migraciones o en `/health/ready`.** Postgres no está levantado. Corré `docker compose up -d db` y esperá a que `docker compose ps` diga `healthy`.
+
+**`port 5432 is already allocated`.** Ya tenés otro Postgres usando ese puerto. Apagalo, o cambiá el mapeo en `docker-compose.yml` a `"5433:5432"` y en tu `.env` usá `localhost:5433`.
+
+**`address already in use` en el puerto 8000.** Hay otra API corriendo (puede ser la de la opción B). Cortala, o usá otro puerto con `--port 8001`.
+
+**`ModuleNotFoundError` al correr un comando.** Lo corriste sin `uv run`, fuera del entorno virtual. Anteponé `uv run`, o corré `uv sync` si cambiaron las dependencias.
+
+**La migración autogenerada sale vacía.** El modelo no está importado en `app/models/__init__.py`.

@@ -1,0 +1,33 @@
+# Entorno de desarrollo local.
+#   docker compose up -d db      -> solo Postgres (la API corre con uv en tu máquina)
+#   docker compose up --build    -> Postgres + API en contenedor
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: phr
+      POSTGRES_PASSWORD: phr
+      POSTGRES_DB: phr
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U phr -d phr"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      ENVIRONMENT: local
+      DATABASE_URL: postgresql+asyncpg://phr:phr@db:5432/phr
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

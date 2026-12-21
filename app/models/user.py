@@ -77,6 +77,6 @@ class User(Base):
     def has_password(self) -> bool:
         return self.hashed_password is not None
 
-    @property
-    def consent_required(self) -> bool:
-        return self.consent_accepted_at is None
+    def needs_consent(self, current_terms_version: str) -> bool:
+        """Nunca aceptó los términos, o aceptó una versión anterior a la vigente."""
+        return self.consent_accepted_at is None or self.terms_version != current_terms_version

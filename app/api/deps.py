@@ -40,9 +40,9 @@ async def get_current_user(
 AnyUser = Annotated[User, Depends(get_current_user)]
 
 
-async def get_ready_user(user: AnyUser) -> User:
+async def get_ready_user(user: AnyUser, settings: SettingsDep) -> User:
     """Usuario autenticado sin nada pendiente. Es la dependencia por defecto del resto."""
-    if user.consent_required:
+    if user.needs_consent(settings.terms_version):
         raise AppError(status.HTTP_403_FORBIDDEN, "consent_required")
     if user.must_change_password:
         raise AppError(status.HTTP_403_FORBIDDEN, "password_change_required")

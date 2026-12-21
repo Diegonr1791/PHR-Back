@@ -4,7 +4,9 @@ API del **Sistema de Historia Clínica Personal (PHR)**. Este repositorio tiene 
 
 El primer módulo en construcción es **Usuarios y Administración**: registro, login con email o Google, perfil, cambio de contraseña y panel de administración.
 
-> Estado: base del proyecto (Fase 3). Por ahora la API solo expone los endpoints de salud. La autenticación llega en la Fase 6.
+> Rama de trabajo: `develop`. Ver [CONTRIBUTING.md](CONTRIBUTING.md).
+>
+> Estado: base del proyecto con CI (Fase 4). Por ahora la API solo expone los endpoints de salud. La autenticación llega en la Fase 6.
 
 ---
 
@@ -108,9 +110,10 @@ Hay dos formas. La **opción A** es la recomendada para desarrollar, porque la A
 ```bash
 git clone https://github.com/Diegonr1791/PHR-Back.git
 cd PHR-Back
+git switch develop
 ```
 
-Descarga el código en una carpeta `PHR-Back` y te posiciona dentro.
+Descarga el código en una carpeta `PHR-Back`, te posiciona dentro y cambia a `develop`, la rama de trabajo.
 
 **2. Crear tu archivo de variables de entorno**
 
@@ -248,7 +251,7 @@ Para que `--autogenerate` detecte un modelo nuevo, el módulo del modelo tiene q
 
 ## Calidad de código y tests
 
-Son los mismos chequeos que va a correr el CI (Fase 4). Conviene correrlos antes de cada push.
+Son los mismos chequeos que corre el CI en GitHub Actions (`.github/workflows/ci.yml`) en cada PR a `develop` o `main`. Conviene correrlos antes de cada push.
 
 ```bash
 # Lint: busca errores y malas prácticas
@@ -270,7 +273,7 @@ uv run pytest
 uv run pytest -v
 ```
 
-Los tests actuales no necesitan Postgres. Cuando lleguen los tests de autenticación (Fase 6) van a usar la base local de Docker.
+Los tests actuales no necesitan Postgres. Cuando lleguen los tests de autenticación (Fase 6) van a usar la base local de Docker; en el CI usan un Postgres 16 de servicio.
 
 ## Endpoints disponibles
 
@@ -287,7 +290,7 @@ En staging, el frontend llama a la API por `https://<proyecto>.pages.dev/api/...
 | Ambiente | API | Base de datos |
 |---|---|---|
 | Local | `uv run uvicorn` o `docker compose` | Postgres en Docker |
-| Staging | Render (Docker, plan Free) | Neon (plan Free) |
+| Staging | Render (Docker, plan Free), desde la rama `develop` | Neon (plan Free) |
 
 El contenedor ejecuta `scripts/start.sh`, que aplica las migraciones y luego levanta Uvicorn en el puerto `PORT`. La configuración de Render y Neon se hace en la Fase 5.
 

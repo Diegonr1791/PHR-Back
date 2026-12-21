@@ -20,6 +20,7 @@ El primer módulo en construcción es **Usuarios y Administración**: registro, 
 8. [Endpoints disponibles](#endpoints-disponibles)
 9. [Ambientes y despliegue](#ambientes-y-despliegue)
 10. [Problemas comunes](#problemas-comunes)
+11. [Cómo contribuir](#cómo-contribuir)
 
 ---
 
@@ -303,3 +304,8 @@ En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera 
 **`ModuleNotFoundError` al correr un comando.** Lo corriste sin `uv run`, fuera del entorno virtual. Anteponé `uv run`, o corré `uv sync` si cambiaron las dependencias.
 
 **La migración autogenerada sale vacía.** El modelo no está importado en `app/models/__init__.py`.
+
+## Cómo contribuir
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): nombres de ramas, formato de commits y cómo abrir un Pull Request.
+- [CLAUDE.md](CLAUDE.md): contexto del proyecto, arquitectura, reglas de negocio y de seguridad. Es la guía que siguen los agentes de IA, y también sirve como referencia rápida para cualquiera que se sume.

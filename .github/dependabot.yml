@@ -1,0 +1,49 @@
+# Actualizaciones automáticas de dependencias.
+# Abre como mucho un PR por ecosistema por semana, contra develop, con todo agrupado.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/Argentina/Buenos_Aires
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      python:
+        patterns: ["*"]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: docker
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/Argentina/Buenos_Aires
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # Python se mantiene en 3.12 hasta decidir migrar de versión.
+      - dependency-name: python
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/Argentina/Buenos_Aires
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]

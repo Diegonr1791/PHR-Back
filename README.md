@@ -6,7 +6,7 @@ El primer módulo en construcción es **Usuarios y Administración**: registro, 
 
 > Rama de trabajo: `develop`. Ver [CONTRIBUTING.md](CONTRIBUTING.md).
 >
-> Estado: base del proyecto con CI (Fase 4). Por ahora la API solo expone los endpoints de salud. La autenticación llega en la Fase 6.
+> Estado: base del proyecto con CI y listo para staging (Fase 5). Por ahora la API solo expone los endpoints de salud. La autenticación llega en la Fase 6.
 
 ---
 
@@ -219,9 +219,9 @@ Se leen del entorno del sistema o del archivo `.env` (en ese orden de prioridad)
 | Variable | Obligatoria | Valor por defecto | Descripción |
 |---|---|---|---|
 | `ENVIRONMENT` | No | `local` | `local`, `staging` o `production`. En `production` se apagan `/docs` y `/openapi.json` |
-| `DATABASE_URL` | Sí fuera de local | `postgresql+asyncpg://phr:phr@localhost:5432/phr` | Conexión a Postgres. Debe usar el driver `postgresql+asyncpg://` |
+| `DATABASE_URL` | Sí fuera de local | `postgresql+asyncpg://phr:phr@localhost:5432/phr` | Conexión a Postgres. Acepta la URL tal como la muestra Neon (`postgresql://...?sslmode=require`): la app la adapta sola al driver asyncpg |
 | `LOG_LEVEL` | No | `INFO` | Nivel de logs |
-| `PROXY_SECRET` | Sí en staging y production | vacío | Secreto que envía la Pages Function de Cloudflare en `X-Proxy-Secret`. En local no se usa. Se valida a partir de la Fase 5 |
+| `PROXY_SECRET` | Sí en staging y production (mínimo 32 caracteres) | vacío | Secreto que envía la Pages Function de Cloudflare en `X-Proxy-Secret`. Fuera de local, la API rechaza con `403` toda petición que no lo traiga (salvo `GET /health`) y no arranca si falta. En local no se usa |
 | `PORT` | No | `8000` | Puerto del contenedor. Render lo define solo |
 
 Las variables de autenticación (`JWT_SECRET`, `GOOGLE_CLIENT_ID`, `REGISTRATION_ENABLED`, etc.) se agregan en la Fase 6.
@@ -279,7 +279,7 @@ Los tests actuales no necesitan Postgres. Cuando lleguen los tests de autenticac
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/health` | El proceso está vivo. No consulta la base. Lo usa Render como health check |
+| `GET` | `/health` | El proceso está vivo. No consulta la base. Lo usa Render como health check, por eso es la única ruta que no exige `X-Proxy-Secret` |
 | `GET` | `/health/ready` | La API llega a la base. `200` si está bien, `503` si no |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
@@ -292,11 +292,28 @@ En staging, el frontend llama a la API por `https://<proyecto>.pages.dev/api/...
 | Local | `uv run uvicorn` o `docker compose` | Postgres en Docker |
 | Staging | Render (Docker, plan Free), desde la rama `develop` | Neon (plan Free) |
 
-El contenedor ejecuta `scripts/start.sh`, que aplica las migraciones y luego levanta Uvicorn en el puerto `PORT`. La configuración de Render y Neon se hace en la Fase 5.
+El contenedor ejecuta `scripts/start.sh`, que aplica las migraciones y luego levanta Uvicorn en el puerto `PORT`.
+
+### Staging en Render
+
+La configuración del servicio está versionada en [`render.yaml`](render.yaml) (Render Blueprint):
+
+- Servicio web `phr-back-staging`, Docker, plan Free, región Virginia.
+- Despliega la rama `develop` **solo cuando el CI del commit terminó en verde** (`autoDeployTrigger: checksPass`).
+- Health check en `/health`.
+- Variables: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_URL` (se carga a mano en el panel) y `PROXY_SECRET` (Render genera un valor aleatorio).
+
+Cambios en `render.yaml` se aplican al mergear en `develop` (Render sincroniza el Blueprint).
+
+### Seguridad del acceso
+
+En staging la API no se usa directamente: todo pasa por la Pages Function de Cloudflare (`https://<proyecto>.pages.dev/api/...`), que agrega `X-Proxy-Secret`. Una petición directa a `*.onrender.com` sin ese header recibe `403 {"detail": "forbidden"}`. La única excepción es `GET /health`, que no expone información.
 
 En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera petición después de eso puede tardar alrededor de un minuto. El frontend muestra el estado "Servidor despertando" mientras tanto.
 
 ## Problemas comunes
+
+**El contenedor no arranca y el log dice `PROXY_SECRET must be set`.** Con `ENVIRONMENT` distinto de `local`, la API exige `PROXY_SECRET` de al menos 32 caracteres. En local dejá `ENVIRONMENT=local`.
 
 **`connection refused` al correr migraciones o en `/health/ready`.** Postgres no está levantado. Corré `docker compose up -d db` y esperá a que `docker compose ps` diga `healthy`.
 

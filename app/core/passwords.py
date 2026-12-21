@@ -1,11 +1,11 @@
-"""Password hashing (bcrypt) and strength policy."""
+"""Hash de contraseñas (bcrypt) y política de seguridad."""
 
 import re
 
 import bcrypt
 
 MIN_LENGTH = 10
-# bcrypt only uses the first 72 bytes; longer inputs are rejected instead of silently truncated.
+# bcrypt solo usa los primeros 72 bytes; las más largas se rechazan en vez de truncarse en silencio.
 MAX_BYTES = 72
 
 _HAS_LETTER = re.compile(r"[^\W\d_]")
@@ -13,7 +13,7 @@ _HAS_DIGIT = re.compile(r"\d")
 
 
 class WeakPasswordError(ValueError):
-    """The password does not meet the policy (API code: `weak_password`)."""
+    """La contraseña no cumple la política (código de la API: `weak_password`)."""
 
 
 def validate_password_strength(password: str) -> None:
@@ -33,5 +33,5 @@ def verify_password(password: str, hashed: str) -> bool:
     try:
         return bcrypt.checkpw(password.encode(), hashed.encode())
     except ValueError:
-        # Malformed hash or a password over 72 bytes: never a match.
+        # Hash mal formado o contraseña de más de 72 bytes: nunca coincide.
         return False

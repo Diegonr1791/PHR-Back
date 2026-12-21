@@ -38,6 +38,19 @@ def test_staging_requires_a_long_proxy_secret(secret: str | None) -> None:
 
 
 def test_staging_accepts_a_long_proxy_secret() -> None:
-    settings = Settings(environment="staging", proxy_secret=SECRET)
+    settings = Settings(environment="staging", proxy_secret=SECRET, jwt_secret=SECRET)
 
     assert settings.proxy_secret == SECRET
+
+
+def test_staging_requires_a_long_jwt_secret() -> None:
+    with pytest.raises(ValidationError, match="JWT_SECRET"):
+        Settings(environment="staging", proxy_secret=SECRET, jwt_secret="short")
+
+
+def test_cookies_are_secure_outside_local() -> None:
+    assert Settings(environment="local").cookie_secure is False
+    assert (
+        Settings(environment="staging", proxy_secret=SECRET, jwt_secret=SECRET).cookie_secure
+        is True
+    )

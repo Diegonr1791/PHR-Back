@@ -11,7 +11,7 @@ SECRET = "x" * 40
 
 @pytest.fixture
 async def staging_client() -> AsyncIterator[AsyncClient]:
-    app = create_app(Settings(environment="staging", proxy_secret=SECRET))
+    app = create_app(Settings(environment="staging", proxy_secret=SECRET, jwt_secret=SECRET))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
 
@@ -20,7 +20,7 @@ async def test_rejects_requests_without_the_secret(staging_client: AsyncClient) 
     response = await staging_client.get("/health/ready")
 
     assert response.status_code == 403
-    assert response.json() == {"detail": "forbidden"}
+    assert response.json()["code"] == "forbidden"
 
 
 async def test_rejects_requests_with_a_wrong_secret(staging_client: AsyncClient) -> None:

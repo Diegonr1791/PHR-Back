@@ -34,11 +34,11 @@ def test_strong_passwords_pass(password: str) -> None:
 @pytest.mark.parametrize(
     "password",
     [
-        "corta1",  # too short
-        "sololetrasaqui",  # no digit
-        "1234567890",  # no letter
-        "a1" * 37,  # over 72 bytes
-        "ñ1" * 25,  # 50 chars but 75 bytes
+        "corta1",  # demasiado corta
+        "sololetrasaqui",  # sin número
+        "1234567890",  # sin letra
+        "a1" * 37,  # más de 72 bytes
+        "ñ1" * 25,  # 50 caracteres pero 75 bytes
     ],
 )
 def test_weak_passwords_fail(password: str) -> None:

@@ -29,6 +29,7 @@ MESSAGES: dict[str, str] = {
     "invalid_google_token": "No pudimos validar tu cuenta de Google. Intentá de nuevo.",
     "no_local_password": "Tu cuenta no tiene contraseña: ingresás con Google.",
     "wrong_password": "La contraseña actual no es correcta.",
+    "user_not_found": "No encontramos ese usuario.",
     "validation_error": "Revisá los datos ingresados.",
     "not_found": "No encontramos lo que buscabas.",
     "method_not_allowed": "Operación no permitida.",

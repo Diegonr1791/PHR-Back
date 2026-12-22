@@ -371,6 +371,8 @@ La variable vale solo para ese comando y no queda guardada en `.env`. Las comill
 
 En staging la API no se usa directamente: todo pasa por el Worker de Cloudflare (`https://phr-staging.diegonr1791.workers.dev/api/...`), que agrega `X-Proxy-Secret`. Una petición directa a `*.onrender.com` sin ese header recibe `403 {"code": "forbidden", ...}`. La única excepción es `GET /health`, que no expone información.
 
+Toda respuesta de la API lleva headers de seguridad (`app/core/security_headers.py`): `Cache-Control: no-store` para que los datos personales no queden en caché, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, HSTS y una `Content-Security-Policy` que no permite cargar nada (salvo en `/docs`, que necesita Swagger UI). Si una ruta define uno de esos headers, se respeta el de la ruta.
+
 En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera petición después de eso puede tardar alrededor de un minuto. El frontend muestra el estado "Servidor despertando" mientras tanto.
 
 ## Problemas comunes

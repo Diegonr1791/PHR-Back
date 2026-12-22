@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+# Un push nuevo al mismo PR o rama cancela la corrida en curso.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_FROZEN: "1"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  lint:
+    name: Lint y tipos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync
+
+      - name: Ruff (lint)
+        run: uv run ruff check . --output-format=github
+
+      - name: Ruff (formato)
+        run: uv run ruff format --check .
+
+      - name: mypy
+        run: uv run mypy app tests alembic/env.py
+
+  test:
+    name: Tests y migraciones
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: phr
+          POSTGRES_PASSWORD: phr
+          POSTGRES_DB: phr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U phr -d phr"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      ENVIRONMENT: local
+      DATABASE_URL: postgresql+asyncpg://phr:phr@localhost:5432/phr
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync
+
+      - name: Aplicar migraciones
+        run: uv run alembic upgrade head
+
+      - name: Verificar que no falten migraciones
+        run: uv run alembic check
+
+      - name: Revertir y reaplicar migraciones
+        run: |
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+
+      - name: pytest
+        run: uv run pytest -v
+
+  docker:
+    name: Build de la imagen
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Construir imagen (sin publicar)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: phr-back:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Probar que la imagen arranca
+        run: |
+          docker run -d --name api -p 8000:8000 \
+            -e ENVIRONMENT=local \
+            -e DATABASE_URL=postgresql+asyncpg://nobody:nobody@127.0.0.1:1/none \
+            --entrypoint uvicorn phr-back:ci app.main:app --host 0.0.0.0 --port 8000
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:8000/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs api
+          exit 1

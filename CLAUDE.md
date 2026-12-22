@@ -13,20 +13,22 @@ API del **Sistema de Historia Clínica Personal (PHR)**: una aplicación de uso 
 ## Forma de trabajo
 
 - **Se avanza paso a paso y con aprobación.** Antes de empezar un paso nuevo, proponelo y esperá el ok. No se despliega ni se cambia nada de staging sin aprobación explícita.
-- Todo cambio entra por **Pull Request** a `main`; nunca se pushea directo a `main`. Ver [CONTRIBUTING.md](CONTRIBUTING.md).
+- Se trabaja sobre **`develop`**: las ramas `feat/*`, `fix/*`, etc. salen de `develop` y vuelven por **Pull Request a `develop`**. `develop` es lo que corre en staging/QA. `main` solo recibe PRs de release desde `develop`. Nunca se pushea directo a `develop` ni a `main`. Ver [CONTRIBUTING.md](CONTRIBUTING.md).
+- El CI (`.github/workflows/ci.yml`) tiene que estar en verde para mergear.
 - Antes de abrir un PR, corré los chequeos de la sección [Comandos](#comandos) y contá en la descripción cómo lo verificaste.
 
 ## Idiomas
 
-- **Código en inglés**: nombres de variables, funciones, clases, tablas, columnas, endpoints, comentarios en el código y códigos de error.
+- **Código en inglés**: nombres de variables, funciones, clases, tablas, columnas, endpoints y códigos de error.
+- **Comentarios y docstrings en español**, como la documentación.
 - **Documentación, commits y PRs en español**: README, este archivo, descripciones de PR y mensajes de commit.
-- **La API no devuelve textos para el usuario.** Devuelve códigos de error estables en `snake_case` (por ejemplo `invalid_credentials`, `email_taken`, `last_admin`) y el frontend los traduce al español.
+- **Errores con el formato del contrato**: `{"code": "invalid_credentials", "message": "..."}`. `code` es estable, en inglés y `snake_case`, y es lo que usa el frontend para elegir su texto. `message` es un texto corto en español de respaldo (`app/core/errors.py`). Se lanzan con `AppError(status, code)`. Los 422 de validación devuelven `errors: [{field, type}]` y **nunca** repiten los valores enviados.
 
 ## Stack
 
 Python 3.12 · FastAPI · SQLAlchemy 2 async (asyncpg) · Alembic · Pydantic v2 · pydantic-settings · uv · Ruff · mypy estricto · pytest. Postgres 16 (Neon en staging), Docker en Render.
 
-Para la autenticación (Fase 6) están definidos: PyJWT, passlib con bcrypt, google-auth y slowapi.
+Para la autenticación (Fase 6): bcrypt (directo, sin passlib, que está sin mantenimiento), PyJWT y google-auth. El rate limit es propio, sin slowapi. Política de contraseñas en `app/core/passwords.py`: mínimo 10 caracteres, al menos una letra y un número, máximo 72 bytes.
 
 ## Comandos
 
@@ -39,7 +41,8 @@ uv run uvicorn app.main:app --reload --port 8000 # levantar la API
 uv run ruff check .                              # lint
 uv run ruff format .                             # formato
 uv run mypy app tests alembic/env.py             # tipos
-uv run pytest                                    # tests
+uv run pytest                                    # tests  (necesita Postgres levantado)
+uv run python -m app.cli create-admin --email ... --name "..."  # admin inicial
 ```
 
 ## Arquitectura
@@ -54,7 +57,7 @@ app/core/        -> configuración, seguridad y utilidades transversales
 ```
 
 - Las rutas son delgadas: no tienen lógica de negocio ni consultas SQL.
-- Las rutas del backend **no llevan el prefijo `/api`**: lo agrega y lo quita el proxy (Vite en local, Pages Function en staging).
+- Las rutas del backend **no llevan el prefijo `/api`**: lo agrega y lo quita el proxy (Vite en local, Worker de Cloudflare en staging).
 - Todo es async. No uses drivers ni librerías bloqueantes dentro de los endpoints.
 - La configuración se lee solo a través de `get_settings()`. Nunca se usa `os.environ` directo.
 
@@ -74,8 +77,10 @@ Se manejan **datos de salud** (Ley 25.326 de Protección de Datos Personales, Ar
 
 - **Sesión**: JWT con solo `sub` y `tv` (token_version), en una cookie `access_token` httpOnly, `Secure`, `SameSite=Lax`, `Path=/` y **sin atributo `Domain`**. Nunca se devuelve el token en el cuerpo de la respuesta.
 - **CSRF**: double-submit con la cookie `csrf_token` y el header `X-CSRF-Token` en todo método que modifica datos. `GET /auth/csrf` emite la cookie.
-- **Proxy**: fuera de `ENVIRONMENT=local`, toda petición tiene que traer `X-Proxy-Secret` igual a `PROXY_SECRET`. La IP real del cliente llega en `X-Forwarded-For`, puesta por la Pages Function.
-- **Rate limit** en login y registro (5 por minuto por IP) → `too_many_attempts`.
+- **Proxy**: fuera de `ENVIRONMENT=local`, toda petición tiene que traer `X-Proxy-Secret` igual a `PROXY_SECRET`. La IP real del cliente llega en `X-Forwarded-For`, puesta por el Worker de Cloudflare.
+- **Rate limit** en login y registro (5 por minuto por IP) → `too_many_attempts`. Lo implementa `app/core/rate_limit.py` (en memoria, sin slowapi).
+- **Dependencias de usuario** (`app/api/deps.py`): `CurrentUser` por defecto (cuenta lista); `AnyUser` solo en `/users/me`, `/auth/logout` y los endpoints que resuelven algo pendiente (consentimiento, contraseña); `AdminUser` para administración. Rol, `is_active` y `token_version` se leen de la base en cada request.
+- **CSRF**: los routers con métodos que modifican datos llevan `dependencies=[Depends(require_csrf)]`.
 - **Contraseñas**: solo hash bcrypt. Nunca se loguean ni se devuelven. La contraseña temporal que genera un admin se muestra una única vez.
 - **Logs sin datos personales**: no loguees emails, nombres, tokens, cookies ni cuerpos de petición. Usá el id del usuario.
 - **Secretos** solo en variables de entorno. Nunca en el código, en los tests ni en `.env.example`.
@@ -83,7 +88,7 @@ Se manejan **datos de salud** (Ley 25.326 de Protección de Datos Personales, Ar
 
 ## Base de datos y migraciones
 
-- Todo cambio de esquema va con su migración de Alembic en el mismo PR. Nunca se edita una migración que ya llegó a `main`; se crea una nueva.
+- Todo cambio de esquema va con su migración de Alembic en el mismo PR. Nunca se edita una migración que ya llegó a `develop`; se crea una nueva.
 - Revisá siempre lo que genera `--autogenerate` antes de commitear.
 - Un modelo nuevo tiene que importarse en `app/models/__init__.py`, o Alembic no lo ve.
 - `scripts/start.sh` aplica las migraciones al arrancar el contenedor, así que tienen que ser seguras de correr en staging.

@@ -4,7 +4,9 @@ API del **Sistema de Historia Clínica Personal (PHR)**. Este repositorio tiene 
 
 El primer módulo en construcción es **Usuarios y Administración**: registro, login con email o Google, perfil, cambio de contraseña y panel de administración.
 
-> Estado: base del proyecto (Fase 3). Por ahora la API solo expone los endpoints de salud. La autenticación llega en la Fase 6.
+> Rama de trabajo: `develop`. Ver [CONTRIBUTING.md](CONTRIBUTING.md).
+>
+> Estado: base del proyecto con CI y listo para staging (Fase 5). Por ahora la API solo expone los endpoints de salud. La autenticación llega en la Fase 6.
 
 ---
 
@@ -33,6 +35,9 @@ El primer módulo en construcción es **Usuarios y Administración**: registro, 
 | Base de datos | PostgreSQL 16 (Neon en staging) |
 | ORM y migraciones | SQLAlchemy 2 (async, driver asyncpg) + Alembic |
 | Configuración | pydantic-settings (variables de entorno y `.env`) |
+| Contraseñas | bcrypt |
+| Sesión | PyJWT (cookie httpOnly) |
+| Login con Google | google-auth (verificación del ID token) |
 | Dependencias | [uv](https://docs.astral.sh/uv/) con `uv.lock` |
 | Lint y formato | Ruff |
 | Tipado | mypy (modo estricto) |
@@ -47,7 +52,7 @@ phr-back/
 │   ├── main.py            # Crea la app FastAPI y registra los routers
 │   ├── api/
 │   │   ├── router.py      # Router raíz: junta los routers de cada recurso
-│   │   └── routes/        # Un archivo por recurso (health.py, luego auth.py, users.py...)
+│   │   └── routes/        # Un archivo por recurso (health.py, auth.py, users.py...)
 │   ├── core/
 │   │   └── config.py      # Settings: lee las variables de entorno
 │   ├── db/
@@ -108,9 +113,10 @@ Hay dos formas. La **opción A** es la recomendada para desarrollar, porque la A
 ```bash
 git clone https://github.com/Diegonr1791/PHR-Back.git
 cd PHR-Back
+git switch develop
 ```
 
-Descarga el código en una carpeta `PHR-Back` y te posiciona dentro.
+Descarga el código en una carpeta `PHR-Back`, te posiciona dentro y cambia a `develop`, la rama de trabajo.
 
 **2. Crear tu archivo de variables de entorno**
 
@@ -152,9 +158,17 @@ Muestra los contenedores del proyecto. Esperá a que `db` diga `healthy` (tarda 
 uv run alembic upgrade head
 ```
 
-`uv run` ejecuta el comando dentro del entorno virtual del proyecto. `alembic upgrade head` aplica todas las migraciones pendientes hasta la última (`head`), creando o actualizando las tablas. Hoy no hay migraciones todavía, así que solo crea la tabla interna `alembic_version`. Corré este comando cada vez que bajes cambios que traigan migraciones nuevas.
+`uv run` ejecuta el comando dentro del entorno virtual del proyecto. `alembic upgrade head` aplica todas las migraciones pendientes hasta la última (`head`), creando o actualizando las tablas. Crea las tablas `users` y `admin_audit_log`, más la tabla interna `alembic_version`. Corré este comando cada vez que bajes cambios que traigan migraciones nuevas.
 
-**6. Levantar la API**
+**6. Crear tu usuario administrador (solo la primera vez)**
+
+```bash
+uv run python -m app.cli create-admin --email tu@email.com --name "Tu Nombre"
+```
+
+Crea una cuenta con rol `admin` e inicio de sesión con email y contraseña. La contraseña te la pide por teclado (dos veces y sin mostrarla), así no queda en el historial de la terminal. Tiene que tener al menos 10 caracteres, una letra y un número. Si el email ya existe, el comando avisa y no cambia nada. El consentimiento queda pendiente a propósito: la app lo pide en el primer ingreso.
+
+**7. Levantar la API**
 
 ```bash
 uv run uvicorn app.main:app --reload --port 8000
@@ -162,7 +176,7 @@ uv run uvicorn app.main:app --reload --port 8000
 
 Arranca el servidor Uvicorn con la app definida en `app/main.py`. `--reload` reinicia el servidor automáticamente cada vez que guardás un archivo. `--port 8000` es el puerto que espera el frontend en local (su proxy de Vite manda `/api` a `localhost:8000`).
 
-**7. Probar que funciona**
+**8. Probar que funciona**
 
 ```bash
 curl http://localhost:8000/health
@@ -173,7 +187,7 @@ El primero responde `{"status":"ok"}` si el proceso está vivo. El segundo respo
 
 También podés abrir la documentación interactiva en <http://localhost:8000/docs>, donde se ven y prueban todos los endpoints.
 
-**8. Apagar todo al terminar**
+**9. Apagar todo al terminar**
 
 ```bash
 # En la terminal de la API: Ctrl + C
@@ -216,12 +230,17 @@ Se leen del entorno del sistema o del archivo `.env` (en ese orden de prioridad)
 | Variable | Obligatoria | Valor por defecto | Descripción |
 |---|---|---|---|
 | `ENVIRONMENT` | No | `local` | `local`, `staging` o `production`. En `production` se apagan `/docs` y `/openapi.json` |
-| `DATABASE_URL` | Sí fuera de local | `postgresql+asyncpg://phr:phr@localhost:5432/phr` | Conexión a Postgres. Debe usar el driver `postgresql+asyncpg://` |
+| `DATABASE_URL` | Sí fuera de local | `postgresql+asyncpg://phr:phr@localhost:5432/phr` | Conexión a Postgres. Acepta la URL tal como la muestra Neon (`postgresql://...?sslmode=require`): la app la adapta sola al driver asyncpg |
 | `LOG_LEVEL` | No | `INFO` | Nivel de logs |
-| `PROXY_SECRET` | Sí en staging y production | vacío | Secreto que envía la Pages Function de Cloudflare en `X-Proxy-Secret`. En local no se usa. Se valida a partir de la Fase 5 |
+| `PROXY_SECRET` | Sí en staging y production (mínimo 32 caracteres) | vacío | Secreto que envía el Worker de Cloudflare en `X-Proxy-Secret`. Fuera de local, la API rechaza con `403` toda petición que no lo traiga (salvo `GET /health`) y no arranca si falta. En local no se usa |
+| `JWT_SECRET` | Sí en staging y production (mínimo 32 caracteres) | vacío (en local usa una clave fija de desarrollo) | Clave para firmar el JWT de la sesión. En Render se genera sola (`generateValue`). Cambiarla cierra todas las sesiones |
+| `SESSION_DAYS` | No | `7` | Días de validez de la sesión (cookie `access_token`) |
+| `REGISTRATION_ENABLED` | No | `true` | Con `false` el registro responde `registration_closed`. En staging está en `false` |
+| `GOOGLE_CLIENT_ID` | Para login con Google | vacío | Client ID de OAuth de Google. Es público, no es un secreto |
+| `TERMS_VERSION` | No | `2026-12` | Versión de los términos que se guarda al aceptar el consentimiento |
 | `PORT` | No | `8000` | Puerto del contenedor. Render lo define solo |
 
-Las variables de autenticación (`JWT_SECRET`, `GOOGLE_CLIENT_ID`, `REGISTRATION_ENABLED`, etc.) se agregan en la Fase 6.
+Los errores de la API tienen el formato `{"code": "...", "message": "..."}` (ver `app/core/errors.py`).
 
 ## Migraciones de base de datos
 
@@ -248,7 +267,7 @@ Para que `--autogenerate` detecte un modelo nuevo, el módulo del modelo tiene q
 
 ## Calidad de código y tests
 
-Son los mismos chequeos que va a correr el CI (Fase 4). Conviene correrlos antes de cada push.
+Son los mismos chequeos que corre el CI en GitHub Actions (`.github/workflows/ci.yml`) en cada PR a `develop` o `main`. Conviene correrlos antes de cada push.
 
 ```bash
 # Lint: busca errores y malas prácticas
@@ -270,30 +289,95 @@ uv run pytest
 uv run pytest -v
 ```
 
-Los tests actuales no necesitan Postgres. Cuando lleguen los tests de autenticación (Fase 6) van a usar la base local de Docker.
+Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que estar levantado (`docker compose up -d db`). Cada test corre dentro de una transacción que se revierte al terminar, así que no deja datos en tu base local. En el CI usan un Postgres 16 de servicio.
 
 ## Endpoints disponibles
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/health` | El proceso está vivo. No consulta la base. Lo usa Render como health check |
+| `GET` | `/health` | El proceso está vivo. No consulta la base. Lo usa Render como health check, por eso es la única ruta que no exige `X-Proxy-Secret` |
 | `GET` | `/health/ready` | La API llega a la base. `200` si está bien, `503` si no |
+| `GET` | `/v1/auth/config` | Registro abierto o cerrado, Client ID de Google y versión vigente de los términos |
+| `GET` | `/v1/auth/csrf` | `204` y pone la cookie `csrf_token`. El frontend la llama al arrancar |
+| `POST` | `/v1/auth/register` | Crea una cuenta local con consentimiento y abre la sesión. `201 UserMe` |
+| `POST` | `/v1/auth/login` | Login con email y contraseña. `200 UserMe` y cookie de sesión |
+| `POST` | `/v1/auth/google` | Login con Google: recibe el `id_token` de Google Identity Services. Vincula una cuenta local con el mismo email o crea una nueva (pide el consentimiento con `428 consent_required`). `200 UserMe` |
+| `POST` | `/v1/auth/logout` | `204` y borra la cookie de sesión |
+| `GET` | `/v1/users/me` | La cuenta logueada (`UserMe`), aunque tenga algo pendiente |
+| `PATCH` | `/v1/users/me` | Edita el nombre o el avatar (URL `https`, `null` lo quita). Solo cambia los campos que vienen. `200 UserMe` |
+| `POST` | `/v1/users/me/password` | Cambia la contraseña, corta las otras sesiones y renueva la cookie. `204` |
+| `POST` | `/v1/users/me/consent` | Acepta la versión vigente de los términos. `200 UserMe` |
+| `GET` | `/v1/admin/users` | Solo admin. Lista de cuentas con búsqueda por nombre o email (`q`), filtros `role` y `status` (`active`/`inactive`) y paginado (`page`, `page_size` hasta 100) |
+| `GET` | `/v1/admin/users/{id}` | Solo admin. Detalle de una cuenta, con quién la desactivó. `404 user_not_found` si no existe |
+| `GET` | `/v1/admin/users/{id}/audit` | Solo admin. Historial de acciones de los admins sobre la cuenta, del más nuevo al más viejo |
+| `PATCH` | `/v1/admin/users/{id}` | Solo admin. Edita nombre, email y rol. No se puede cambiar el rol propio ni dejar la app sin admin activo |
+| `POST` | `/v1/admin/users/{id}/deactivate` | Solo admin. Baja lógica: no se borra nada y se cierran las sesiones de la cuenta. No se puede desactivar la cuenta propia |
+| `POST` | `/v1/admin/users/{id}/reactivate` | Solo admin. Vuelve a activar la cuenta |
+| `POST` | `/v1/admin/users/{id}/temp-password` | Solo admin. Genera una contraseña temporal, la devuelve una sola vez (`Cache-Control: no-store`), obliga a cambiarla y cierra las sesiones de la cuenta |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
-En staging, el frontend llama a la API por `https://<proyecto>.pages.dev/api/...` y la Pages Function reenvía a Render quitando el prefijo `/api`. Por eso las rutas del backend no llevan `/api`.
+Todo `POST` y `PATCH` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login, login con Google y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.
+
+Para probarlos a mano con `curl` en local:
+
+```bash
+# 1. Pedir la cookie CSRF y guardarla en cookies.txt
+curl -c cookies.txt http://localhost:8000/v1/auth/csrf
+
+# 2. Login: manda la cookie y repite su valor en el header
+curl -b cookies.txt -c cookies.txt \
+  -H "X-CSRF-Token: $(awk '$6=="csrf_token"{print $7}' cookies.txt)" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "vos@example.com", "password": "tu-contraseña"}' \
+  http://localhost:8000/v1/auth/login
+
+# 3. Ver la cuenta logueada
+curl -b cookies.txt http://localhost:8000/v1/users/me
+```
+
+En staging, el frontend llama a la API por `https://phr-staging.diegonr1791.workers.dev/api/...` y el Worker de Cloudflare reenvía a Render quitando el prefijo `/api`. Por eso las rutas del backend no llevan `/api`.
 
 ## Ambientes y despliegue
 
 | Ambiente | API | Base de datos |
 |---|---|---|
 | Local | `uv run uvicorn` o `docker compose` | Postgres en Docker |
-| Staging | Render (Docker, plan Free) | Neon (plan Free) |
+| Staging | Render (Docker, plan Free), desde la rama `develop` | Neon (plan Free) |
 
-El contenedor ejecuta `scripts/start.sh`, que aplica las migraciones y luego levanta Uvicorn en el puerto `PORT`. La configuración de Render y Neon se hace en la Fase 5.
+El contenedor ejecuta `scripts/start.sh`, que aplica las migraciones y luego levanta Uvicorn en el puerto `PORT`.
+
+### Staging en Render
+
+La configuración del servicio está versionada en [`render.yaml`](render.yaml) (Render Blueprint):
+
+- Servicio web `phr-back-staging`, Docker, plan Free, región Virginia.
+- Despliega la rama `develop` **solo cuando el CI del commit terminó en verde** (`autoDeployTrigger: checksPass`).
+- Health check en `/health`.
+- Variables: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_URL` (se carga a mano en el panel) y `PROXY_SECRET` (Render genera un valor aleatorio).
+
+Cambios en `render.yaml` se aplican al mergear en `develop` (Render sincroniza el Blueprint).
+
+### Crear el admin en staging
+
+Render Free no tiene consola, así que el comando se corre **desde tu máquina apuntando a Neon**. Primero mergeá a `develop` y esperá a que Render despliegue (el arranque aplica las migraciones). Después:
+
+```bash
+DATABASE_URL='<URL de conexión directa de Neon>' uv run python -m app.cli create-admin --email tu@email.com --name "Tu Nombre"
+```
+
+La variable vale solo para ese comando y no queda guardada en `.env`. Las comillas simples evitan que la terminal interprete los `&` de la URL.
+
+### Seguridad del acceso
+
+En staging la API no se usa directamente: todo pasa por el Worker de Cloudflare (`https://phr-staging.diegonr1791.workers.dev/api/...`), que agrega `X-Proxy-Secret`. Una petición directa a `*.onrender.com` sin ese header recibe `403 {"code": "forbidden", ...}`. La única excepción es `GET /health`, que no expone información.
+
+Toda respuesta de la API lleva headers de seguridad (`app/core/security_headers.py`): `Cache-Control: no-store` para que los datos personales no queden en caché, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, HSTS y una `Content-Security-Policy` que no permite cargar nada (salvo en `/docs`, que necesita Swagger UI). Si una ruta define uno de esos headers, se respeta el de la ruta.
 
 En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera petición después de eso puede tardar alrededor de un minuto. El frontend muestra el estado "Servidor despertando" mientras tanto.
 
 ## Problemas comunes
+
+**El contenedor no arranca y el log dice `PROXY_SECRET must be set`.** Con `ENVIRONMENT` distinto de `local`, la API exige `PROXY_SECRET` de al menos 32 caracteres. En local dejá `ENVIRONMENT=local`.
 
 **`connection refused` al correr migraciones o en `/health/ready`.** Postgres no está levantado. Corré `docker compose up -d db` y esperá a que `docker compose ps` diga `healthy`.
 

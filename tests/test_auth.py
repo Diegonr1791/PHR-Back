@@ -539,3 +539,127 @@ async def test_accept_consent_validation(client: AsyncClient, db_session: AsyncS
 
     assert_error(response, 422, "validation_error")
     assert response.json()["errors"] == [{"field": "terms_version", "type": "missing"}]
+
+
+# --- Editar el perfil --------------------------------------------------------------
+
+AVATAR = "https://lh3.googleusercontent.com/a/ana"
+
+
+async def test_update_profile(client: AsyncClient, db_session: AsyncSession) -> None:
+    user = await make_user(db_session, email="ana@example.com")
+    login_as(client, user)
+    headers = await csrf(client)
+
+    response = await client.patch(
+        "/v1/users/me",
+        json={"full_name": "  Ana María Pérez ", "avatar_url": AVATAR},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["full_name"] == "Ana María Pérez"
+    assert response.json()["avatar_url"] == AVATAR
+    await db_session.refresh(user)
+    assert user.full_name == "Ana María Pérez"
+    assert user.email == "ana@example.com"
+
+
+async def test_update_profile_only_changes_what_is_sent(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    login_as(client, await make_user(db_session, avatar_url=AVATAR))
+    headers = await csrf(client)
+
+    response = await client.patch("/v1/users/me", json={"full_name": "Ana"}, headers=headers)
+
+    assert response.json()["full_name"] == "Ana"
+    assert response.json()["avatar_url"] == AVATAR
+
+
+async def test_update_profile_removes_avatar(client: AsyncClient, db_session: AsyncSession) -> None:
+    login_as(client, await make_user(db_session, avatar_url=AVATAR))
+    headers = await csrf(client)
+
+    response = await client.patch("/v1/users/me", json={"avatar_url": None}, headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["avatar_url"] is None
+    assert response.json()["full_name"] == "Ana Pérez"
+
+
+async def test_update_profile_ignores_fields_it_does_not_own(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    user = await make_user(db_session, email="ana@example.com")
+    login_as(client, user)
+    headers = await csrf(client)
+
+    response = await client.patch(
+        "/v1/users/me",
+        json={"full_name": "Ana", "email": "otro@example.com", "role": "admin"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "ana@example.com"
+    assert response.json()["role"] == "user"
+
+
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        ({"full_name": ""}, "full_name"),
+        ({"full_name": "   "}, "full_name"),
+        ({"full_name": None}, "full_name"),
+        ({"full_name": "a" * 256}, "full_name"),
+        ({"avatar_url": "http://inseguro.com/a.png"}, "avatar_url"),
+        ({"avatar_url": "javascript:alert(1)"}, "avatar_url"),
+        ({"avatar_url": "https://x.com/" + "a" * 512}, "avatar_url"),
+    ],
+    ids=["empty", "blank", "null", "too-long", "http", "javascript", "url-too-long"],
+)
+async def test_update_profile_validation(
+    client: AsyncClient, db_session: AsyncSession, body: dict[str, Any], field: str
+) -> None:
+    login_as(client, await make_user(db_session))
+    headers = await csrf(client)
+
+    response = await client.patch("/v1/users/me", json=body, headers=headers)
+
+    assert_error(response, 422, "validation_error")
+    assert [e["field"] for e in response.json()["errors"]] == [field]
+
+
+async def test_update_profile_requires_session(client: AsyncClient) -> None:
+    headers = await csrf(client)
+
+    response = await client.patch("/v1/users/me", json={"full_name": "Ana"}, headers=headers)
+
+    assert_error(response, 401, "not_authenticated")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        ({"consent_accepted_at": None, "terms_version": None}, "consent_required"),
+        ({"must_change_password": True}, "password_change_required"),
+    ],
+)
+async def test_update_profile_blocked_while_pending(
+    client: AsyncClient, db_session: AsyncSession, overrides: dict[str, Any], code: str
+) -> None:
+    login_as(client, await make_user(db_session, **overrides))
+    headers = await csrf(client)
+
+    response = await client.patch("/v1/users/me", json={"full_name": "Ana"}, headers=headers)
+
+    assert_error(response, 403, code)
+
+
+async def test_update_profile_requires_csrf(client: AsyncClient, db_session: AsyncSession) -> None:
+    login_as(client, await make_user(db_session))
+
+    response = await client.patch("/v1/users/me", json={"full_name": "Ana"})
+
+    assert_error(response, 403, "csrf_failed")

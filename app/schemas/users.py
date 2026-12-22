@@ -1,10 +1,10 @@
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints, field_validator
 
 from app.models import User
-from app.schemas.auth import Password, TermsVersion
+from app.schemas.auth import FullName, Password, TermsVersion
 
 
 class UserMe(BaseModel):
@@ -44,3 +44,23 @@ class PasswordChangeRequest(BaseModel):
 
 class ConsentRequest(BaseModel):
     terms_version: TermsVersion
+
+
+# Solo URLs https: el avatar se muestra en la web, que corre con HTTPS.
+AvatarUrl = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=512, pattern=r"^https://\S+$")
+]
+
+
+class ProfileUpdateRequest(BaseModel):
+    """Campos opcionales: solo se cambia lo que viene. `avatar_url: null` quita el avatar."""
+
+    full_name: FullName | None = None
+    avatar_url: AvatarUrl | None = None
+
+    @field_validator("full_name")
+    @classmethod
+    def full_name_not_null(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("full_name cannot be null")
+        return value

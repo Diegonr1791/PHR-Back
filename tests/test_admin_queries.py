@@ -35,8 +35,9 @@ DETAIL_FIELDS = ROW_FIELDS | {
 }
 
 
-@pytest.fixture
-async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+@pytest.fixture(name="client")
+async def admin_client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+    """Cliente con la base del test. Otros módulos lo importan como `admin_client`."""
     app = create_app(SETTINGS)
 
     async def override_db() -> AsyncIterator[AsyncSession]:

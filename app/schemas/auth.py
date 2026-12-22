@@ -31,3 +31,10 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
     password: Password
+
+
+class GoogleLoginRequest(BaseModel):
+    id_token: Annotated[str, Field(min_length=1, max_length=4096)]
+    # Solo hacen falta la primera vez, para crear la cuenta (si no, 428 consent_required).
+    accept_terms: bool = False
+    terms_version: TermsVersion | None = None

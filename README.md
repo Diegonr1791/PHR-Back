@@ -36,6 +36,8 @@ El primer módulo en construcción es **Usuarios y Administración**: registro, 
 | ORM y migraciones | SQLAlchemy 2 (async, driver asyncpg) + Alembic |
 | Configuración | pydantic-settings (variables de entorno y `.env`) |
 | Contraseñas | bcrypt |
+| Sesión | PyJWT (cookie httpOnly) |
+| Login con Google | google-auth (verificación del ID token) |
 | Dependencias | [uv](https://docs.astral.sh/uv/) con `uv.lock` |
 | Lint y formato | Ruff |
 | Tipado | mypy (modo estricto) |
@@ -299,13 +301,14 @@ Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que 
 | `GET` | `/v1/auth/csrf` | `204` y pone la cookie `csrf_token`. El frontend la llama al arrancar |
 | `POST` | `/v1/auth/register` | Crea una cuenta local con consentimiento y abre la sesión. `201 UserMe` |
 | `POST` | `/v1/auth/login` | Login con email y contraseña. `200 UserMe` y cookie de sesión |
+| `POST` | `/v1/auth/google` | Login con Google: recibe el `id_token` de Google Identity Services. Vincula una cuenta local con el mismo email o crea una nueva (pide el consentimiento con `428 consent_required`). `200 UserMe` |
 | `POST` | `/v1/auth/logout` | `204` y borra la cookie de sesión |
 | `GET` | `/v1/users/me` | La cuenta logueada (`UserMe`), aunque tenga algo pendiente |
 | `POST` | `/v1/users/me/password` | Cambia la contraseña, corta las otras sesiones y renueva la cookie. `204` |
 | `POST` | `/v1/users/me/consent` | Acepta la versión vigente de los términos. `200 UserMe` |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
-Todo `POST` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.
+Todo `POST` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login, login con Google y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.
 
 Para probarlos a mano con `curl` en local:
 

@@ -4,7 +4,9 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
+
+from app.schemas.auth import Email, FullName
 
 
 class UserRef(BaseModel):
@@ -66,3 +68,24 @@ class AuditPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class AdminUserUpdateRequest(BaseModel):
+    """Campos opcionales: solo se cambia lo que viene. Ninguno admite null."""
+
+    full_name: FullName | None = None
+    email: Email | None = None
+    role: Literal["user", "admin"] | None = None
+
+    @field_validator("full_name", "email", "role")
+    @classmethod
+    def not_null(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("cannot be null")
+        return value
+
+
+class TemporaryPasswordResponse(BaseModel):
+    """La contraseña temporal en claro. Se devuelve una sola vez y nunca se guarda así."""
+
+    temporary_password: str

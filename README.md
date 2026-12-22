@@ -310,6 +310,10 @@ Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que 
 | `GET` | `/v1/admin/users` | Solo admin. Lista de cuentas con búsqueda por nombre o email (`q`), filtros `role` y `status` (`active`/`inactive`) y paginado (`page`, `page_size` hasta 100) |
 | `GET` | `/v1/admin/users/{id}` | Solo admin. Detalle de una cuenta, con quién la desactivó. `404 user_not_found` si no existe |
 | `GET` | `/v1/admin/users/{id}/audit` | Solo admin. Historial de acciones de los admins sobre la cuenta, del más nuevo al más viejo |
+| `PATCH` | `/v1/admin/users/{id}` | Solo admin. Edita nombre, email y rol. No se puede cambiar el rol propio ni dejar la app sin admin activo |
+| `POST` | `/v1/admin/users/{id}/deactivate` | Solo admin. Baja lógica: no se borra nada y se cierran las sesiones de la cuenta. No se puede desactivar la cuenta propia |
+| `POST` | `/v1/admin/users/{id}/reactivate` | Solo admin. Vuelve a activar la cuenta |
+| `POST` | `/v1/admin/users/{id}/temp-password` | Solo admin. Genera una contraseña temporal, la devuelve una sola vez (`Cache-Control: no-store`), obliga a cambiarla y cierra las sesiones de la cuenta |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
 Todo `POST` y `PATCH` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login, login con Google y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.

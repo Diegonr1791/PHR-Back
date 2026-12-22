@@ -1,3 +1,5 @@
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +37,16 @@ async def create_admin(session: AsyncSession, *, email: str, full_name: str, pas
         role="admin",
     )
     session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def update_profile(session: AsyncSession, user: User, changes: dict[str, Any]) -> User:
+    """Actualiza los datos que el usuario puede editar de su propia cuenta (nombre y avatar)."""
+    for field in ("full_name", "avatar_url"):
+        if field in changes:
+            setattr(user, field, changes[field])
     await session.commit()
     await session.refresh(user)
     return user

@@ -261,3 +261,99 @@ async def test_invalid_query(client: AsyncClient, user: User, query: str) -> Non
 
 async def test_requires_login(client: AsyncClient) -> None:  # noqa: F811
     assert_error(await client.get("/v1/evolution"), 401, "not_authenticated")
+
+
+async def percent_series(
+    client: AsyncClient,  # noqa: F811
+) -> dict[str, tuple[list[Any], list[Any]]]:
+    body = await get(client, "?section=hemostasis")
+    return {
+        one["name"]: (
+            pick(one["points"], "value", "ref_low", "ref_high", "level"),
+            pick(one["hidden"], "reason"),
+        )
+        for one in body["series"]
+    }
+
+
+@pytest.mark.parametrize("code", ["prothrombin_activity", "prothrombin_time"])
+@pytest.mark.parametrize(
+    ("unit", "printed", "reference"),
+    [
+        ("%", "95", "70 - 130"),
+        ("% act.", "95", "70 - 130"),
+        (None, "95 %", "70 - 130"),
+        (None, "95", "70-130%"),
+    ],
+)
+async def test_prothrombin_percentage(
+    client: AsyncClient,  # noqa: F811
+    user: User,  # noqa: F811
+    catalog: AsyncSession,  # noqa: F811
+    code: str,
+    unit: str | None,
+    printed: str,
+    reference: str,
+) -> None:
+    """Va en el gráfico del porcentaje aunque se haya elegido el análisis en segundos."""
+    record = await study(catalog, user, date(2026, 1, 1))
+    await value(
+        catalog, record, code, "95", unit, ("70", "130"),
+        name_printed="APP", value_printed=printed, reference_printed=reference,
+    )  # fmt: skip
+
+    assert await percent_series(client) == {"Protrombina (%)": ([(95, 70, 130, "normal")], [])}
+
+
+async def test_percentage_does_not_replace_another_result(
+    client: AsyncClient,  # noqa: F811
+    user: User,  # noqa: F811
+    catalog: AsyncSession,  # noqa: F811
+) -> None:
+    record = await study(catalog, user, date(2026, 1, 1))
+    await value(catalog, record, "prothrombin_activity", "95", "%", ("70", "130"))
+    await value(catalog, record, "prothrombin_time", "80", "%", ("70", "130"))
+
+    assert await percent_series(client) == {
+        "Protrombina (%)": ([(95, 70, 130, "normal")], []),
+        "Tiempo de protrombina": ([], [("unknown_unit",)]),
+    }
+
+
+async def test_percentage_with_missing_unit(
+    client: AsyncClient,  # noqa: F811
+    user: User,  # noqa: F811
+    catalog: AsyncSession,  # noqa: F811
+) -> None:
+    """Sin unidad se toma como porcentaje, salvo que pueda ser una fracción."""
+    first = await study(catalog, user, date(2026, 1, 1))
+    second = await study(catalog, user, date(2026, 2, 1))
+    for record, number in ((first, "95"), (second, "0.95")):
+        await value(
+            catalog, record, "prothrombin_activity", number, None, (None, None),
+            name_printed="APP", reference_printed=None,
+        )  # fmt: skip
+
+    assert await percent_series(client) == {
+        "Protrombina (%)": ([(95, None, None, None)], [("unknown_unit",)])
+    }
+
+
+@pytest.mark.parametrize("own_unit", ["", "%", "%act"])
+async def test_own_percentage(
+    client: AsyncClient,  # noqa: F811
+    user: User,  # noqa: F811
+    catalog: AsyncSession,  # noqa: F811
+    own_unit: str,
+) -> None:
+    own = Biomarker(user_id=user.id, name="APP", section="hemostasis", canonical_unit=own_unit)
+    catalog.add(own)
+    await catalog.flush()
+    catalog.add(BiomarkerUnit(biomarker_id=own.id, unit=own_unit, factor=Decimal(1)))
+    record = await study(catalog, user, date(2026, 1, 1))
+    await make_result(
+        catalog, record, biomarker_id=own.id, name_printed="APP", value_printed="95",
+        unit_printed="%", value_numeric=Decimal(95), ref_low=Decimal(70), ref_high=Decimal(130),
+    )  # fmt: skip
+
+    assert await percent_series(client) == {"APP": ([(95, 70, 130, "normal")], [])}

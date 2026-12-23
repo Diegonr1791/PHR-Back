@@ -13,7 +13,7 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.lab_text import normalize_name, result_unit
+from app.core.lab_text import normalize_name, normalize_unit, result_unit
 from app.core.lab_values import (
     detect_decimal_mark,
     parse_reference,
@@ -47,6 +47,15 @@ class Catalog:
     def find(self, name: str) -> list[CatalogEntry]:
         ids = self.own_aliases.get(name) or self.general_aliases.get(name) or set()
         return [self.entries[id_] for id_ in ids]
+
+    def sibling(self, id_: uuid.UUID, unit: str) -> CatalogEntry | None:
+        """El análisis que se llama igual pero se mide en esa unidad.
+
+        "Tiempo de protrombina" es uno en segundos y otro en porcentaje.
+        """
+        related = {other for ids in self.general_aliases.values() if id_ in ids for other in ids}
+        accepting = [self.entries[other] for other in related if unit in self.entries[other].units]
+        return accepting[0] if len(accepting) == 1 else None
 
 
 @dataclass(frozen=True)
@@ -82,7 +91,7 @@ async def load_catalog(db: AsyncSession, user_id: uuid.UUID) -> Catalog:
             BiomarkerUnit.biomarker_id.in_(entries)
         )
     ):
-        entries[id_].units.add(unit)
+        entries[id_].units.add(normalize_unit(unit))
     general: defaultdict[str, set[uuid.UUID]] = defaultdict(set)
     own: defaultdict[str, set[uuid.UUID]] = defaultdict(set)
     for id_, alias, owner in await db.execute(
@@ -105,13 +114,15 @@ def _match(row: ReportRow, catalog: Catalog) -> tuple[uuid.UUID | None, list[str
     if _OTHER_SAMPLES.search(normalize_name(f"{row.section or ''} {row.raw_name}")):
         return None, ["unknown_biomarker"]
     candidates = next((found for name in _names(row.raw_name) if (found := catalog.find(name))), [])
-    unit = result_unit(row.raw_name, row.raw_value, row.raw_unit)
+    unit = result_unit(row.raw_name, row.raw_value, row.raw_unit, row.raw_reference)
     accepting = [entry for entry in candidates if unit in entry.units]
     if len(accepting) == 1:
         return accepting[0].id, []
     if len(candidates) == 1:
         # Sin número ("Muestra hemolizada") tampoco hay unidad que controlar.
         has_number = re.search(r"\d", row.raw_value) is not None
+        if has_number and (sibling := catalog.sibling(candidates[0].id, unit)):
+            return sibling.id, []
         return candidates[0].id, ["unusual_unit"] if has_number else []
     return None, ["unknown_biomarker"]
 

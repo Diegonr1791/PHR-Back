@@ -11,7 +11,7 @@ from typing import cast
 from sqlalchemy import Row, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.lab_text import result_unit
+from app.core.lab_text import normalize_unit, result_unit
 from app.models import Biomarker, BiomarkerUnit, LabResult, MedicalRecord, User
 from app.models.biomarker import BIOMARKER_SECTIONS
 from app.schemas.biomarkers import Section
@@ -24,6 +24,7 @@ from app.schemas.evolution import (
 )
 from app.schemas.records import Level, RecordRef
 from app.services.biomarkers import list_biomarkers
+from app.services.lab_review import Catalog, load_catalog
 
 
 @dataclass(frozen=True)
@@ -37,14 +38,20 @@ async def get_evolution(
     db: AsyncSession, user: User, section: Section, from_date: date | None
 ) -> Evolution:
     values: defaultdict[uuid.UUID, list[_Value]] = defaultdict(list)
-    for result, record in await _confirmed_results(db, user):
+    results = await _confirmed_results(db, user)
+    catalog = await load_catalog(db, user.id)
+    measured = {(record.id, result.biomarker_id) for result, record in results}
+    for result, record in results:
         if result.biomarker_id is not None and record.study_date is not None:
-            values[result.biomarker_id].append(_Value(result, record, record.study_date))
+            biomarker_id = _measured_biomarker(result, result.biomarker_id, catalog)
+            if (record.id, biomarker_id) in measured:  # el estudio ya trae ese otro análisis
+                biomarker_id = result.biomarker_id
+            values[biomarker_id].append(_Value(result, record, record.study_date))
     factors: defaultdict[uuid.UUID, dict[str, Decimal]] = defaultdict(dict)
     for unit in await db.scalars(
         select(BiomarkerUnit).where(BiomarkerUnit.biomarker_id.in_(values))
     ):
-        factors[unit.biomarker_id][unit.unit] = unit.factor
+        factors[unit.biomarker_id][normalize_unit(unit.unit)] = unit.factor
 
     series: defaultdict[str, list[EvolutionSeries]] = defaultdict(list)
     for biomarker in await list_biomarkers(db, user):
@@ -91,6 +98,36 @@ async def _confirmed_results(
     return rows.all()
 
 
+def _unit(result: LabResult) -> str:
+    return result_unit(
+        result.name_printed, result.value_printed, result.unit_printed, result.reference_printed
+    )
+
+
+def _measured_biomarker(result: LabResult, chosen: uuid.UUID, catalog: Catalog) -> uuid.UUID:
+    """Un porcentaje asignado al análisis en segundos va en el gráfico del porcentaje."""
+    unit = _unit(result)
+    if not unit or unit in catalog.entries[chosen].units:
+        return chosen
+    sibling = catalog.sibling(chosen, unit)
+    return sibling.id if sibling else chosen
+
+
+def _factor(biomarker: Biomarker, result: LabResult, factors: dict[str, Decimal]) -> Decimal | None:
+    """Por cuánto multiplicar el valor impreso. None si no se sabe cómo convertirlo."""
+    unit = _unit(result)
+    if unit in factors:
+        return factors[unit]
+    # Sin unidad impresa, en un análisis que solo se mide en porcentaje. Un valor de hasta 1 podría
+    # ser una fracción (hematocrito 0,43), y no se adivina.
+    if not unit and set(factors) == {"%"} and (result.value_numeric or 0) > 1:
+        return factors["%"]
+    # Un análisis propio que se creó sin unidad y después vino con el "%".
+    if unit == "%" and biomarker.user_id is not None and set(factors) == {""}:
+        return factors[""]
+    return None
+
+
 def _series(
     biomarker: Biomarker,
     values: list[_Value],
@@ -103,9 +140,7 @@ def _series(
     for value in values:
         result = value.result
         in_period = from_date is None or value.study_date >= from_date
-        factor = factors.get(
-            result_unit(result.name_printed, result.value_printed, result.unit_printed)
-        )
+        factor = _factor(biomarker, result, factors)
         if result.value_numeric is None or factor is None:
             if in_period:
                 hidden.append(

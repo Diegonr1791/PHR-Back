@@ -23,6 +23,8 @@ services:
     environment:
       ENVIRONMENT: local
       DATABASE_URL: postgresql+asyncpg://phr:phr@db:5432/phr
+      # Carpeta con permiso de escritura dentro del contenedor. Se pierde al recrearlo.
+      LOCAL_STORAGE_DIR: /tmp/phr-storage
     ports:
       - "8000:8000"
     depends_on:

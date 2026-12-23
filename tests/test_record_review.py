@@ -383,7 +383,73 @@ async def test_list(
     assert trash["items"][0]["deleted_at"] is not None
 
 
-@pytest.mark.parametrize("query", ["page=0", "page_size=0", "page_size=101"])
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("sort=study_date&order=asc", "bcad"),
+        ("sort=study_date", "dacb"),
+        # "Cordoba" y "CÓRDOBA" son lo mismo: entre ellas manda la fecha.
+        ("sort=laboratory&order=asc", "cbad"),
+        ("sort=laboratory", "acbd"),
+        ("sort=out_of_range_count", "bcda"),
+        ("sort=out_of_range_count&order=asc", "cbda"),
+        ("sort=created_at&order=asc", "abcd"),
+        ("sort=created_at", "dcba"),
+        ("sort=status&order=asc", "dacb"),
+        ("sort=status", "cbad"),
+        ("sort=created_at&order=asc&page=2&page_size=2", "cd"),
+    ],
+)
+async def test_list_sorted(
+    client: AsyncClient,  # noqa: F811
+    user: User,  # noqa: F811
+    db_session: AsyncSession,
+    query: str,
+    expected: str,
+) -> None:
+    now = datetime.now(UTC)
+    rows: dict[str, dict[str, Any]] = {
+        "a": {"status": "needs_review", "study_date": date(2026, 1, 1), "laboratory": "Zonal"},
+        "b": {"status": "confirmed", "study_date": date(2024, 1, 1), "laboratory": "Cordoba"},
+        "c": {"status": "confirmed", "study_date": date(2025, 1, 1), "laboratory": "CÓRDOBA"},
+        "d": {"status": "draft"},
+    }
+    names = {}
+    for minutes, (name, values) in enumerate(rows.items()):
+        confirmed_at = now if values["status"] == "confirmed" else None
+        record = await make_record(
+            db_session,
+            user,
+            created_at=now + timedelta(minutes=minutes),
+            confirmed_at=confirmed_at,
+            **values,
+        )
+        names[str(record.id)] = name
+        if name in "ab":
+            await make_result(db_session, record, value_numeric=Decimal(300), ref_high=Decimal(200))
+
+    body = (await client.get(f"/v1/records?{query}")).json()
+
+    assert "".join(names[item["id"]] for item in body["items"]) == expected
+
+
+async def test_deleted_list_sorted(
+    client: AsyncClient,  # noqa: F811
+    user: User,  # noqa: F811
+    db_session: AsyncSession,
+) -> None:
+    now = datetime.now(UTC)
+    first = await make_record(db_session, user, deleted_at=now - timedelta(days=1))
+    last = await make_record(db_session, user, deleted_at=now)
+
+    body = (await client.get("/v1/records?deleted=true&sort=deleted_at")).json()
+
+    assert [item["id"] for item in body["items"]] == [str(last.id), str(first.id)]
+
+
+@pytest.mark.parametrize(
+    "query", ["page=0", "page_size=0", "page_size=101", "sort=notes", "order=up"]
+)
 async def test_list_invalid_page(client: AsyncClient, user: User, query: str) -> None:  # noqa: F811
     assert_error(await client.get(f"/v1/records?{query}"), 422, "validation_error")
 

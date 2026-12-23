@@ -5,10 +5,10 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from tempfile import SpooledTemporaryFile
-from typing import IO, cast
+from typing import IO, Any, cast
 
 from fastapi import status
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -20,14 +20,24 @@ from app.schemas.records import (
     RecordFile,
     RecordRef,
     RecordRow,
+    RecordSort,
     RecordStatus,
     RecordWarning,
     ResultRow,
+    SortOrder,
 )
 
 MAX_FILES = 10
 # Hasta este tamaño el archivo queda en memoria; después pasa a un temporal en disco.
 _SPOOL_BYTES = 1024 * 1024
+# Orden de la columna Estado: los pasos que recorre un estudio.
+_STATUS_ORDER: dict[RecordStatus, int] = {
+    "draft": 1,
+    "processing": 2,
+    "failed": 3,
+    "needs_review": 4,
+    "confirmed": 5,
+}
 
 
 async def create_record(db: AsyncSession, user: User) -> MedicalRecord:
@@ -39,9 +49,16 @@ async def create_record(db: AsyncSession, user: User) -> MedicalRecord:
 
 
 async def list_records(
-    db: AsyncSession, user: User, *, deleted: bool, page: int, page_size: int
+    db: AsyncSession,
+    user: User,
+    *,
+    deleted: bool,
+    page: int,
+    page_size: int,
+    sort: RecordSort = "study_date",
+    order: SortOrder = "desc",
 ) -> tuple[list[RecordRow], int]:
-    """Del más nuevo al más viejo. Los que todavía no tienen fecha van primero."""
+    """Una página de estudios. A igual valor en la columna elegida, del más nuevo al más viejo."""
     mine = (
         MedicalRecord.user_id == user.id,
         MedicalRecord.deleted_at.is_not(None) if deleted else MedicalRecord.deleted_at.is_(None),
@@ -60,10 +77,26 @@ async def list_records(
         )
         .scalar_subquery()
     )
+    # Sin tildes: el mismo laboratorio puede venir escrito de las dos formas.
+    laboratory = func.translate(
+        func.lower(MedicalRecord.laboratory), "áéíóúüñÁÉÍÓÚÜÑ", "aeiouun" * 2
+    )
+    columns: dict[RecordSort, ColumnElement[Any]] = {
+        "study_date": MedicalRecord.study_date.expression,
+        "laboratory": laboratory,
+        "out_of_range_count": case((MedicalRecord.status == "confirmed", out_of_range)),
+        "created_at": MedicalRecord.created_at.expression,
+        "status": case(_STATUS_ORDER, value=MedicalRecord.status),
+        "deleted_at": MedicalRecord.deleted_at.expression,
+    }
+    column = columns[sort].asc() if order == "asc" else columns[sort].desc()
+    # Lo que no tiene dato va al final, salvo los estudios sin fecha: son los que falta completar.
+    undated_first = sort == "study_date" and order == "desc"
     rows = await db.execute(
         select(MedicalRecord, out_of_range)
         .where(*mine)
         .order_by(
+            column.nulls_first() if undated_first else column.nulls_last(),
             MedicalRecord.study_date.desc().nulls_first(),
             MedicalRecord.created_at.desc(),
             MedicalRecord.id,

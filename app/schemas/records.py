@@ -16,6 +16,10 @@ from pydantic import (
 from app.schemas.text import empty_to_none, no_null_character
 
 RecordStatus = Literal["draft", "processing", "needs_review", "confirmed", "failed"]
+RecordSort = Literal[
+    "study_date", "laboratory", "out_of_range_count", "created_at", "status", "deleted_at"
+]
+SortOrder = Literal["asc", "desc"]
 
 
 class RecordFile(BaseModel):

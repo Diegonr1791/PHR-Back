@@ -108,7 +108,7 @@ def parse_reference(
     text = _clean(printed or "")
     if unit and _clean(unit):
         text = text.replace(_clean(unit), " ")  # "4 - 10 10^3/µL": la unidad tiene números
-    text = _AGE_RE.sub(" ", text)
+    text = _AGE_RE.sub(" ", text.replace("%", " "))  # "70% - 130%"
     numbers = len(_NUMBER_RE.findall(text))
     if numbers == 2 and (match := _RANGE_RE.search(text)):
         low = parse_number(match[1], decimal_mark).value

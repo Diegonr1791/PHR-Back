@@ -13,7 +13,7 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.lab_text import normalize_name, result_unit
+from app.core.lab_text import normalize_name, normalize_unit, result_unit
 from app.core.lab_values import (
     detect_decimal_mark,
     parse_reference,
@@ -47,6 +47,20 @@ class Catalog:
     def find(self, name: str) -> list[CatalogEntry]:
         ids = self.own_aliases.get(name) or self.general_aliases.get(name) or set()
         return [self.entries[id_] for id_ in ids]
+
+    def measured_in(self, unit: str, name: str, chosen: uuid.UUID) -> CatalogEntry | None:
+        """El análisis que se mide en esa unidad, si el elegido no lo hace.
+
+        Primero el que se llama como está impreso ("APP"), y si no el que comparte nombre con el
+        elegido: "Tiempo de protrombina" es uno en segundos y otro en porcentaje.
+        """
+        named = {id_ for alias in _names(name) for id_ in self.general_aliases.get(alias, ())}
+        related = {id_ for ids in self.general_aliases.values() if chosen in ids for id_ in ids}
+        for ids in (named, related):
+            accepting = [self.entries[id_] for id_ in ids if unit in self.entries[id_].units]
+            if len(accepting) == 1:
+                return accepting[0]
+        return None
 
 
 @dataclass(frozen=True)
@@ -82,7 +96,7 @@ async def load_catalog(db: AsyncSession, user_id: uuid.UUID) -> Catalog:
             BiomarkerUnit.biomarker_id.in_(entries)
         )
     ):
-        entries[id_].units.add(unit)
+        entries[id_].units.add(normalize_unit(unit))
     general: defaultdict[str, set[uuid.UUID]] = defaultdict(set)
     own: defaultdict[str, set[uuid.UUID]] = defaultdict(set)
     for id_, alias, owner in await db.execute(
@@ -105,13 +119,15 @@ def _match(row: ReportRow, catalog: Catalog) -> tuple[uuid.UUID | None, list[str
     if _OTHER_SAMPLES.search(normalize_name(f"{row.section or ''} {row.raw_name}")):
         return None, ["unknown_biomarker"]
     candidates = next((found for name in _names(row.raw_name) if (found := catalog.find(name))), [])
-    unit = result_unit(row.raw_name, row.raw_value, row.raw_unit)
+    unit = result_unit(row.raw_name, row.raw_value, row.raw_unit, row.raw_reference)
     accepting = [entry for entry in candidates if unit in entry.units]
     if len(accepting) == 1:
         return accepting[0].id, []
     if len(candidates) == 1:
         # Sin número ("Muestra hemolizada") tampoco hay unidad que controlar.
         has_number = re.search(r"\d", row.raw_value) is not None
+        if has_number and (other := catalog.measured_in(unit, row.raw_name, candidates[0].id)):
+            return other.id, []
         return candidates[0].id, ["unusual_unit"] if has_number else []
     return None, ["unknown_biomarker"]
 

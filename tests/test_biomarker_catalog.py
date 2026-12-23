@@ -27,8 +27,16 @@ def _load_migration(name: str) -> ModuleType:
 
 SEED = _load_migration("seed_biomarker_catalog")
 EXTENSION = _load_migration("extend_biomarker_catalog")
+PROTHROMBIN = _load_migration("add_prothrombin_activity_aliases")
 CATALOG = [
-    (code, name, section, unit, aliases + EXTENSION.NEW_ALIASES.get(code, []), units)
+    (
+        code,
+        name,
+        section,
+        unit,
+        aliases + EXTENSION.NEW_ALIASES.get(code, []) + PROTHROMBIN.NEW_ALIASES.get(code, []),
+        units,
+    )
     for code, name, section, unit, aliases, units in SEED.CATALOG + EXTENSION.CATALOG
 ]
 
@@ -40,6 +48,7 @@ async def catalog(db_session: AsyncSession) -> AsyncIterator[AsyncSession]:
         connection = await db_session.connection()
         await connection.run_sync(SEED.seed)
         await connection.run_sync(EXTENSION.seed)
+        await connection.run_sync(PROTHROMBIN.seed)
     yield db_session
 
 
@@ -93,6 +102,7 @@ async def test_catalog_is_loaded(catalog: AsyncSession) -> None:
         ("Hematíes", "/mm3", "red_blood_cells", "4850000", "4.85"),
         ("R.I.N.", "", "inr", "1.02", "1.02"),
         ("Tiempo de protrombina", "seg", "prothrombin_time", "12.5", "12.5"),
+        ("APP", "%", "prothrombin_activity", "95", "95"),
         ("Tiempo de protrombina", "%", "prothrombin_activity", "94", "94"),
     ],
 )

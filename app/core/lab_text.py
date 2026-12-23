@@ -21,3 +21,9 @@ def normalize_unit(value: str) -> str:
     """Forma única de una unidad: "x10³/µL", "10^3/uL" y "10*3 / ul" -> "103/ul"."""
     plain = unicodedata.normalize("NFKC", value).lower().replace("μ", "u")
     return re.sub(r"[\s.^*]", "", plain).removeprefix("x").removeprefix("\u00d7")
+
+
+def result_unit(name: str, value: str, unit: str | None) -> str:
+    """Unidad normalizada de un resultado. El "%" puede estar en el nombre o en el valor."""
+    normalized = normalize_unit(unit or "")
+    return "%" if not normalized and ("%" in name or "%" in value) else normalized

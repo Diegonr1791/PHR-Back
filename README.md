@@ -332,6 +332,7 @@ Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que 
 | `GET` | `/v1/records/{id}/status` | Estado de la lectura, para consultarlo cada pocos segundos. También retoma una lectura cortada por un reinicio |
 | `GET` | `/v1/biomarkers` | Catálogo de análisis: el general y los propios |
 | `POST` | `/v1/biomarkers` | Agrega un análisis propio, para poder graficarlo. `409 biomarker_exists` si ya hay uno con ese nombre. `201` |
+| `GET` | `/v1/evolution` | Datos de los gráficos de una sección (`section`), desde una fecha opcional (`from`): por análisis, sus valores confirmados en una misma unidad, la referencia de cada estudio y la variación |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
 Todo `POST` y `PATCH` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login, login con Google y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.

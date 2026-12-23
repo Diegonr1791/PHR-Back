@@ -44,6 +44,7 @@ class UploadedFile(RecordFile):
     duplicate_of: RecordRef | None
 
 
+Level = Literal["low", "normal", "high"]
 # En la base son exactos; en la respuesta van como número, para los gráficos.
 Number = Annotated[Decimal, PlainSerializer(float, return_type=float)]
 
@@ -64,7 +65,7 @@ class ResultRow(BaseModel):
     ref_low: Number | None
     ref_high: Number | None
     # None si falta el número o la referencia: el valor se muestra sin clasificar.
-    level: Literal["low", "normal", "high"] | None
+    level: Level | None
     issues: list[str]
     source: Literal["ai", "manual"]
 

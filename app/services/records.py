@@ -14,8 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.storage import Storage
 from app.core.uploads import InspectedFile, inspect, receive
-from app.models import MedicalRecord, RecordAttachment, User
-from app.schemas.records import RecordDetail, RecordFile
+from app.models import ExtractionRun, LabResult, MedicalRecord, RecordAttachment, User
+from app.schemas.records import RecordDetail, RecordFile, RecordStatus, RecordWarning, ResultRow
 
 MAX_FILES = 10
 # Hasta este tamaño el archivo queda en memoria; después pasa a un temporal en disco.
@@ -53,8 +53,42 @@ async def record_detail(db: AsyncSession, record: MedicalRecord) -> RecordDetail
         .where(RecordAttachment.record_id == record.id, RecordAttachment.deleted_at.is_(None))
         .order_by(RecordAttachment.position)
     )
-    fields = {name: getattr(record, name) for name in RecordDetail.model_fields if name != "files"}
-    return RecordDetail(**fields, files=[RecordFile.model_validate(file) for file in files])
+    results = await db.scalars(
+        select(LabResult)
+        .where(LabResult.record_id == record.id, LabResult.deleted_at.is_(None))
+        .order_by(LabResult.position)
+    )
+    run = await latest_run(db, record)
+    return RecordDetail(
+        id=record.id,
+        status=cast(RecordStatus, record.status),
+        study_date=record.study_date,
+        laboratory=record.laboratory,
+        notes=record.notes,
+        revision=record.revision,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+        error_code=error_code(record, run),
+        files=[RecordFile.model_validate(file) for file in files],
+        results=[ResultRow.model_validate(result) for result in results],
+        warnings=[RecordWarning.model_validate(item) for item in (run.warnings if run else [])],
+    )
+
+
+async def latest_run(db: AsyncSession, record: MedicalRecord) -> ExtractionRun | None:
+    """La última lectura del estudio, con su estado actual en la base."""
+    run: ExtractionRun | None = await db.scalar(
+        select(ExtractionRun)
+        .where(ExtractionRun.record_id == record.id)
+        .order_by(ExtractionRun.created_at.desc())
+        .limit(1)
+        .execution_options(populate_existing=True)
+    )
+    return run
+
+
+def error_code(record: MedicalRecord, run: ExtractionRun | None) -> str | None:
+    return run.error_code if run is not None and record.status == "failed" else None
 
 
 async def _check_can_add_file(db: AsyncSession, record: MedicalRecord) -> None:

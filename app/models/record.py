@@ -134,6 +134,11 @@ class ExtractionRun(Base):
     prompt_version: Mapped[str] = mapped_column(String(20))
     raw_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error_code: Mapped[str | None] = mapped_column(String(50))
+    # Avisos sobre todo el estudio (los de una fila van en `lab_results.issues`):
+    # `[{"code": "missing_row", "name": "Glucosa"}, {"code": "no_text"}]`.
+    warnings: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # Pasada esta hora, una lectura `running` se da por cortada (reinicio del servidor).
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -196,3 +201,15 @@ class LabResult(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def level(self) -> str | None:
+        """Ubicación frente a la referencia del propio estudio, o None si no se puede saber."""
+        value = self.value_numeric
+        if value is None or (self.ref_low is None and self.ref_high is None):
+            return None
+        if self.ref_low is not None and value < self.ref_low:
+            return "low"
+        if self.ref_high is not None and value > self.ref_high:
+            return "high"
+        return "normal"

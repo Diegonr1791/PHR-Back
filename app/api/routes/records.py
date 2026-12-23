@@ -16,6 +16,8 @@ from app.schemas.records import (
     RecordPage,
     RecordRef,
     RecordReviewRequest,
+    RecordSort,
+    SortOrder,
     UploadedFile,
 )
 from app.services import extraction as extraction_service
@@ -39,10 +41,12 @@ async def list_records(
     deleted: bool = False,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    sort: RecordSort = "study_date",
+    order: SortOrder = "desc",
 ) -> RecordPage:
     """Los estudios propios, del más nuevo al más viejo. Con `deleted=true`, los eliminados."""
     items, total = await records_service.list_records(
-        db, user, deleted=deleted, page=page, page_size=page_size
+        db, user, deleted=deleted, page=page, page_size=page_size, sort=sort, order=order
     )
     return RecordPage(items=items, total=total, page=page, page_size=page_size)
 

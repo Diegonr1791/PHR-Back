@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     s3_secret_access_key: str | None = None
     local_storage_dir: str = ".storage"
 
+    # Lectura de los estudios con Gemini. Sin la clave, pedir una lectura responde
+    # `ai_unavailable`. El modelo se cambia acá, sin tocar el código.
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
+    # Lecturas por usuario cada 24 horas: cuida el cupo gratuito, que es de toda la app.
+    ai_daily_limit: int = 20
+
     @field_validator("database_url")
     @classmethod
     def _normalize_database_url(cls, value: str) -> str:
@@ -77,6 +84,7 @@ class Settings(BaseSettings):
         "proxy_secret",
         "jwt_secret",
         "google_client_id",
+        "gemini_api_key",
         "s3_endpoint_url",
         "s3_bucket",
         "s3_access_key_id",

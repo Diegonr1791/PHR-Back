@@ -4,6 +4,7 @@ El rol, el estado activo y token_version se leen de la base en cada request (RN-
 que desactivar un usuario o cambiar la contraseña cierra al instante las sesiones abiertas.
 """
 
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Cookie, Depends, status
@@ -12,10 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.google import GoogleVerifier, get_google_verifier
+from app.core.reader import Reader, get_reader
 from app.core.session import SESSION_COOKIE, decode_session_token
 from app.core.storage import Storage, get_storage
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.models import User
+from app.services.extraction import ExtractionRunner
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -33,6 +36,22 @@ def _storage(settings: SettingsDep) -> Storage:
 
 
 StorageDep = Annotated[Storage, Depends(_storage)]
+
+
+def _reader(settings: SettingsDep) -> Reader | None:
+    return get_reader(settings)
+
+
+ReaderDep = Annotated[Reader | None, Depends(_reader)]
+
+
+@lru_cache
+def get_extraction_runner() -> ExtractionRunner:
+    """Uno solo por proceso: recuerda qué lecturas están corriendo."""
+    return ExtractionRunner(SessionLocal)
+
+
+RunnerDep = Annotated[ExtractionRunner, Depends(get_extraction_runner)]
 
 
 async def get_current_user(

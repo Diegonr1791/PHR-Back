@@ -5,11 +5,18 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Header, Request, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import CurrentUser, DbSession, StorageDep
+from app.api.deps import CurrentUser, DbSession, ReaderDep, RunnerDep, SettingsDep, StorageDep
 from app.core.csrf import require_csrf
 from app.core.errors import AppError
 from app.core.uploads import MAX_FILE_BYTES, clean_file_name
-from app.schemas.records import RecordDetail, RecordFile, RecordRef, UploadedFile
+from app.schemas.records import (
+    ExtractionStatus,
+    RecordDetail,
+    RecordFile,
+    RecordRef,
+    UploadedFile,
+)
+from app.services import extraction as extraction_service
 from app.services import records as records_service
 
 router = APIRouter(prefix="/records", tags=["records"], dependencies=[Depends(require_csrf)])
@@ -97,4 +104,44 @@ async def get_file_content(
             "X-Frame-Options": "SAMEORIGIN",
             "Content-Security-Policy": "frame-ancestors 'self'",
         },
+    )
+
+
+@router.post("/{record_id}/extract", status_code=status.HTTP_202_ACCEPTED)
+async def extract(
+    record_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    settings: SettingsDep,
+    storage: StorageDep,
+    reader: ReaderDep,
+    runner: RunnerDep,
+) -> ExtractionStatus:
+    """Pide la lectura con IA, o la reintenta si falló. Sigue en segundo plano."""
+    run = await extraction_service.request_extraction(db, user, record_id, reader, settings)
+    if reader is not None:
+        runner.start(run.id, storage, reader)
+    return ExtractionStatus(status="processing", error_code=None)
+
+
+@router.get("/{record_id}/status")
+async def get_status(
+    record_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    storage: StorageDep,
+    reader: ReaderDep,
+    runner: RunnerDep,
+) -> ExtractionStatus:
+    """Estado liviano, para consultarlo cada pocos segundos durante la lectura.
+
+    Si la lectura se cortó por un reinicio del servidor, la vuelve a poner en marcha.
+    """
+    record = await records_service.get_record(db, user, record_id)
+    interrupted = await extraction_service.find_interrupted(db, record, runner.is_active)
+    if interrupted is not None and reader is not None:
+        runner.start(interrupted, storage, reader)
+    run = await records_service.latest_run(db, record)
+    return ExtractionStatus.model_validate(
+        {"status": record.status, "error_code": records_service.error_code(record, run)}
     )

@@ -1,4 +1,4 @@
-"""El catálogo general que carga la migración `seed_biomarker_catalog`."""
+"""El catálogo general que cargan las migraciones."""
 
 import importlib.util
 from collections import Counter, defaultdict
@@ -15,18 +15,22 @@ from app.core.lab_text import normalize_name, normalize_unit
 from app.models import BIOMARKER_SECTIONS, Biomarker, BiomarkerAlias, BiomarkerUnit
 
 
-def _load_migration() -> ModuleType:
+def _load_migration(name: str) -> ModuleType:
     versions = Path(__file__).parent.parent / "alembic" / "versions"
-    [path] = versions.glob("*_seed_biomarker_catalog.py")
-    spec = importlib.util.spec_from_file_location("seed_biomarker_catalog", path)
+    [path] = versions.glob(f"*_{name}.py")
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-MIGRATION = _load_migration()
-CATALOG = MIGRATION.CATALOG
+SEED = _load_migration("seed_biomarker_catalog")
+EXTENSION = _load_migration("extend_biomarker_catalog")
+CATALOG = [
+    (code, name, section, unit, aliases + EXTENSION.NEW_ALIASES.get(code, []), units)
+    for code, name, section, unit, aliases, units in SEED.CATALOG + EXTENSION.CATALOG
+]
 
 
 @pytest.fixture
@@ -34,7 +38,8 @@ async def catalog(db_session: AsyncSession) -> AsyncIterator[AsyncSession]:
     """Sesión con el catálogo cargado, también en una base creada sin migraciones."""
     if not await db_session.scalar(select(func.count()).select_from(Biomarker)):
         connection = await db_session.connection()
-        await connection.run_sync(MIGRATION.seed)
+        await connection.run_sync(SEED.seed)
+        await connection.run_sync(EXTENSION.seed)
     yield db_session
 
 
@@ -42,7 +47,11 @@ def test_sections_and_size() -> None:
     sections = Counter(section for _, _, section, *_ in CATALOG)
 
     assert set(sections) == set(BIOMARKER_SECTIONS)
-    assert sections == {"clinical_chemistry": 20, "hematology": 19, "hemostasis": 4}
+    assert sections == {"clinical_chemistry": 20, "hematology": 19, "hemostasis": 5}
+
+
+def test_extension_only_touches_existing_biomarkers() -> None:
+    assert set(EXTENSION.NEW_ALIASES) <= {code for code, *_ in SEED.CATALOG}
 
 
 def test_names_and_units_are_normalized() -> None:
@@ -83,6 +92,8 @@ async def test_catalog_is_loaded(catalog: AsyncSession) -> None:
         ("Leucocitos", "10³/µL", "white_blood_cells", "6.5", "6500"),
         ("Hematíes", "/mm3", "red_blood_cells", "4850000", "4.85"),
         ("R.I.N.", "", "inr", "1.02", "1.02"),
+        ("Tiempo de protrombina", "seg", "prothrombin_time", "12.5", "12.5"),
+        ("Tiempo de protrombina", "%", "prothrombin_activity", "94", "94"),
     ],
 )
 async def test_finds_and_converts(

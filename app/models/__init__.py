@@ -11,6 +11,7 @@ from app.models.biomarker import (
     BiomarkerAlias,
     BiomarkerUnit,
 )
+from app.models.medication import MedicationItem, MedicationVisit
 from app.models.record import (
     ATTACHMENT_TYPES,
     EXTRACTION_STATUSES,
@@ -40,6 +41,8 @@ __all__ = [
     "ExtractionRun",
     "LabResult",
     "MedicalRecord",
+    "MedicationItem",
+    "MedicationVisit",
     "RecordAttachment",
     "User",
 ]

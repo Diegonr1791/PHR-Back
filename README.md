@@ -333,9 +333,16 @@ Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que 
 | `GET` | `/v1/biomarkers` | Catálogo de análisis: el general y los propios |
 | `POST` | `/v1/biomarkers` | Agrega un análisis propio, para poder graficarlo. `409 biomarker_exists` si ya hay uno con ese nombre. `201` |
 | `GET` | `/v1/evolution` | Datos de los gráficos de una sección (`section`), desde una fecha opcional (`from`): por análisis, sus valores confirmados en una misma unidad, la referencia de cada estudio y la variación |
+| `GET` | `/v1/medication` | Medicación actual (la de la visita más nueva), con la fecha desde la que se toma cada dosis, y qué cambió en cada visita |
+| `GET` | `/v1/medication/visits` | Visitas propias, de la más nueva a la más vieja, paginadas (`page`, `page_size`). Con `deleted=true`, las eliminadas |
+| `POST` | `/v1/medication/visits` | Carga una visita con la lista completa de lo que se toma desde ese día. `422 visit_date_in_future` o `duplicate_medication`. `201` |
+| `GET` | `/v1/medication/visits/{id}` | Una visita propia. `404 visit_not_found` si no existe o es de otra persona |
+| `PUT` | `/v1/medication/visits/{id}` | Corrige una visita completa. Lleva la `revision` del detalle: si otra pestaña guardó antes, `409 visit_changed` |
+| `POST` | `/v1/medication/visits/{id}/archive` | Elimina una visita (baja lógica). `204` |
+| `POST` | `/v1/medication/visits/{id}/restore` | Recupera una visita eliminada. `409 visit_not_deleted` si no lo está |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
-Todo `POST` y `PATCH` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login, login con Google y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.
+Todo `POST`, `PUT` y `PATCH` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login, login con Google y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.
 
 Para probarlos a mano con `curl` en local:
 

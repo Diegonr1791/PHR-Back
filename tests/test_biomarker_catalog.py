@@ -28,6 +28,7 @@ def _load_migration(name: str) -> ModuleType:
 SEED = _load_migration("seed_biomarker_catalog")
 EXTENSION = _load_migration("extend_biomarker_catalog")
 PROTHROMBIN = _load_migration("add_prothrombin_activity_aliases")
+NEW_SECTIONS = _load_migration("add_viral_markers_and_immunology")
 CATALOG = [
     (
         code,
@@ -37,7 +38,9 @@ CATALOG = [
         aliases + EXTENSION.NEW_ALIASES.get(code, []) + PROTHROMBIN.NEW_ALIASES.get(code, []),
         units,
     )
-    for code, name, section, unit, aliases, units in SEED.CATALOG + EXTENSION.CATALOG
+    for code, name, section, unit, aliases, units in (
+        SEED.CATALOG + EXTENSION.CATALOG + NEW_SECTIONS.CATALOG
+    )
 ]
 
 
@@ -49,6 +52,7 @@ async def catalog(db_session: AsyncSession) -> AsyncIterator[AsyncSession]:
         await connection.run_sync(SEED.seed)
         await connection.run_sync(EXTENSION.seed)
         await connection.run_sync(PROTHROMBIN.seed)
+        await connection.run_sync(NEW_SECTIONS.seed)
     yield db_session
 
 
@@ -56,7 +60,13 @@ def test_sections_and_size() -> None:
     sections = Counter(section for _, _, section, *_ in CATALOG)
 
     assert set(sections) == set(BIOMARKER_SECTIONS)
-    assert sections == {"clinical_chemistry": 20, "hematology": 19, "hemostasis": 5}
+    assert sections == {
+        "clinical_chemistry": 20,
+        "hematology": 19,
+        "hemostasis": 5,
+        "viral_markers": 13,
+        "immunology": 18,
+    }
 
 
 def test_extension_only_touches_existing_biomarkers() -> None:
@@ -102,6 +112,10 @@ async def test_catalog_is_loaded(catalog: AsyncSession) -> None:
         ("Hematíes", "/mm3", "red_blood_cells", "4850000", "4.85"),
         ("R.I.N.", "", "inr", "1.02", "1.02"),
         ("Tiempo de protrombina", "seg", "prothrombin_time", "12.5", "12.5"),
+        ("Anti-HBs", "mUI/mL", "anti_hbs", "120", "120"),
+        ("HIV 1/2", "S/CO", "hiv", "0.12", "0.12"),
+        ("P.C.R.", "mg/dL", "crp", "0.3", "3"),
+        ("IgG", "mg/dL", "igg", "1100", "1100"),
         ("APP", "%", "prothrombin_activity", "95", "95"),
         ("Tiempo de protrombina", "%", "prothrombin_activity", "94", "94"),
     ],

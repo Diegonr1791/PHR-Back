@@ -6,7 +6,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 from app.core.lab_text import normalize_name, normalize_unit
 from app.schemas.text import no_null_character
 
-Section = Literal["clinical_chemistry", "hematology", "hemostasis"]
+Section = Literal["clinical_chemistry", "hematology", "hemostasis", "viral_markers", "immunology"]
 MAX_NAME_LENGTH = 100
 MAX_UNIT_LENGTH = 30
 

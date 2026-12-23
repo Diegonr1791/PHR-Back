@@ -20,7 +20,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, in_check
 
-BIOMARKER_SECTIONS: Final = ("clinical_chemistry", "hematology", "hemostasis")
+BIOMARKER_SECTIONS: Final = (
+    "clinical_chemistry",
+    "hematology",
+    "hemostasis",
+    "viral_markers",
+    "immunology",
+)
 
 
 class Biomarker(Base):

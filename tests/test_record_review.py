@@ -587,7 +587,7 @@ async def test_create_and_list_biomarkers(
         "is_own": True,
     }
     listed = (await client.get("/v1/biomarkers")).json()
-    assert len(listed) == 45
+    assert len(listed) == 76  # 75 del catálogo general y el propio
     chemistry = [item for item in listed if item["section"] == "clinical_chemistry"]
     assert listed[: len(chemistry)] == chemistry
     assert (chemistry[0]["code"], chemistry[-1]) == ("glucose", created)
@@ -595,7 +595,7 @@ async def test_create_and_list_biomarkers(
     assert await find(catalog, user, "T.S.H.") == uuid.UUID(created["id"])
 
     login_as(client, await make_user(catalog))
-    assert len((await client.get("/v1/biomarkers")).json()) == 44
+    assert len((await client.get("/v1/biomarkers")).json()) == 75
     assert (await client.post("/v1/biomarkers", json=data)).status_code == 201
 
 

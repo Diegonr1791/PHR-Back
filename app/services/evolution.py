@@ -105,12 +105,14 @@ def _unit(result: LabResult) -> str:
 
 
 def _measured_biomarker(result: LabResult, chosen: uuid.UUID, catalog: Catalog) -> uuid.UUID:
-    """Un porcentaje asignado al análisis en segundos va en el gráfico del porcentaje."""
+    """Un porcentaje asignado a un análisis en segundos va en el gráfico del porcentaje."""
     unit = _unit(result)
-    if not unit or unit in catalog.entries[chosen].units:
+    units = catalog.entries[chosen].units
+    # Un análisis propio sin unidad acepta el "%" (ver `_factor`), así que se respeta la elección.
+    if not unit or unit in units or units == {""}:
         return chosen
-    sibling = catalog.sibling(chosen, unit)
-    return sibling.id if sibling else chosen
+    other = catalog.measured_in(unit, result.name_printed, chosen)
+    return other.id if other else chosen
 
 
 def _factor(biomarker: Biomarker, result: LabResult, factors: dict[str, Decimal]) -> Decimal | None:

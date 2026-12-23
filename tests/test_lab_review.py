@@ -164,3 +164,34 @@ def test_without_text_only_warns(catalog: Catalog) -> None:
 
     assert review.warnings == [{"code": "no_text"}]
     assert all(r.issues == [] for r in review.rows)
+
+
+@pytest.mark.parametrize("unit_in_value", [False, True])
+async def test_hemostasis_report(loaded: AsyncSession, unit_in_value: bool) -> None:  # noqa: F811
+    """T.P., APP y RIN en el mismo informe, aunque antes se haya asignado mal el APP."""
+    person = await make_user(loaded)
+    aptt = await loaded.scalar(select(Biomarker.id).where(Biomarker.code == "aptt"))
+    loaded.add(BiomarkerAlias(biomarker_id=aptt, user_id=person.id, alias="app"))
+    await loaded.flush()
+    catalog = await load_catalog(loaded, person.id)
+    activity = ("95 %", None) if unit_in_value else ("95", "%")
+
+    review = review_report(
+        report(
+            row("T.P.", "13,1", "seg.", raw_reference="12.0 - 16.5 seg."),
+            row("APP", *activity, raw_reference="70 - 130 %"),
+            row("RIN", "1,05", None, raw_reference="0,80 - 1,20"),
+        ),
+        [None],
+        catalog,
+    )
+
+    assert [
+        (catalog.entries[r.biomarker_id].name, r.value_numeric, r.ref_low, r.ref_high, r.issues)
+        for r in review.rows
+        if r.biomarker_id
+    ] == [
+        ("Tiempo de protrombina", Decimal("13.1"), Decimal("12.0"), Decimal("16.5"), []),
+        ("Protrombina (%)", Decimal(95), Decimal(70), Decimal(130), []),
+        ("RIN", Decimal("1.05"), Decimal("0.80"), Decimal("1.20"), []),
+    ]

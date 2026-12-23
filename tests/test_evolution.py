@@ -276,7 +276,7 @@ async def percent_series(
     }
 
 
-@pytest.mark.parametrize("code", ["prothrombin_activity", "prothrombin_time"])
+@pytest.mark.parametrize("code", ["prothrombin_activity", "prothrombin_time", "aptt"])
 @pytest.mark.parametrize(
     ("unit", "printed", "reference"),
     [

@@ -48,14 +48,19 @@ class Catalog:
         ids = self.own_aliases.get(name) or self.general_aliases.get(name) or set()
         return [self.entries[id_] for id_ in ids]
 
-    def sibling(self, id_: uuid.UUID, unit: str) -> CatalogEntry | None:
-        """El análisis que se llama igual pero se mide en esa unidad.
+    def measured_in(self, unit: str, name: str, chosen: uuid.UUID) -> CatalogEntry | None:
+        """El análisis que se mide en esa unidad, si el elegido no lo hace.
 
-        "Tiempo de protrombina" es uno en segundos y otro en porcentaje.
+        Primero el que se llama como está impreso ("APP"), y si no el que comparte nombre con el
+        elegido: "Tiempo de protrombina" es uno en segundos y otro en porcentaje.
         """
-        related = {other for ids in self.general_aliases.values() if id_ in ids for other in ids}
-        accepting = [self.entries[other] for other in related if unit in self.entries[other].units]
-        return accepting[0] if len(accepting) == 1 else None
+        named = {id_ for alias in _names(name) for id_ in self.general_aliases.get(alias, ())}
+        related = {id_ for ids in self.general_aliases.values() if chosen in ids for id_ in ids}
+        for ids in (named, related):
+            accepting = [self.entries[id_] for id_ in ids if unit in self.entries[id_].units]
+            if len(accepting) == 1:
+                return accepting[0]
+        return None
 
 
 @dataclass(frozen=True)
@@ -121,8 +126,8 @@ def _match(row: ReportRow, catalog: Catalog) -> tuple[uuid.UUID | None, list[str
     if len(candidates) == 1:
         # Sin número ("Muestra hemolizada") tampoco hay unidad que controlar.
         has_number = re.search(r"\d", row.raw_value) is not None
-        if has_number and (sibling := catalog.sibling(candidates[0].id, unit)):
-            return sibling.id, []
+        if has_number and (other := catalog.measured_in(unit, row.raw_name, candidates[0].id)):
+            return other.id, []
         return candidates[0].id, ["unusual_unit"] if has_number else []
     return None, ["unknown_biomarker"]
 

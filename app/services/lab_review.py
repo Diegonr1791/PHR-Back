@@ -13,7 +13,7 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.lab_text import normalize_name, normalize_unit
+from app.core.lab_text import normalize_name, result_unit
 from app.core.lab_values import (
     detect_decimal_mark,
     parse_reference,
@@ -101,18 +101,11 @@ def _names(printed: str) -> Iterable[str]:
     yield normalize_name(re.sub(r"\([^)]*\)", " ", printed))
 
 
-def _unit(row: ReportRow) -> str:
-    unit = normalize_unit(row.raw_unit or "")
-    if not unit and ("%" in row.raw_name or "%" in row.raw_value):
-        return "%"
-    return unit
-
-
 def _match(row: ReportRow, catalog: Catalog) -> tuple[uuid.UUID | None, list[str]]:
     if _OTHER_SAMPLES.search(normalize_name(f"{row.section or ''} {row.raw_name}")):
         return None, ["unknown_biomarker"]
     candidates = next((found for name in _names(row.raw_name) if (found := catalog.find(name))), [])
-    unit = _unit(row)
+    unit = result_unit(row.raw_name, row.raw_value, row.raw_unit)
     accepting = [entry for entry in candidates if unit in entry.units]
     if len(accepting) == 1:
         return accepting[0].id, []

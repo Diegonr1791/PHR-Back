@@ -13,3 +13,9 @@ NAMING_CONVENTION = {
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+def in_check(column: str, values: tuple[str, ...]) -> str:
+    """Condición SQL de un `CHECK` para un catálogo de valores fijos."""
+    quoted = ", ".join(f"'{value}'" for value in values)
+    return f"{column} IN ({quoted})"

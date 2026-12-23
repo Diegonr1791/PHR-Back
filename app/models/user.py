@@ -15,22 +15,17 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, in_check
 
 ROLES: Final = ("user", "admin")
 AUTH_PROVIDERS: Final = ("local", "google", "both")
 
 
-def _in(column: str, values: tuple[str, ...]) -> str:
-    quoted = ", ".join(f"'{value}'" for value in values)
-    return f"{column} IN ({quoted})"
-
-
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
-        CheckConstraint(_in("role", ROLES), name="role_valid"),
-        CheckConstraint(_in("auth_provider", AUTH_PROVIDERS), name="auth_provider_valid"),
+        CheckConstraint(in_check("role", ROLES), name="role_valid"),
+        CheckConstraint(in_check("auth_provider", AUTH_PROVIDERS), name="auth_provider_valid"),
         # Emails normalizados (strip + lower): el índice único no distingue mayúsculas.
         CheckConstraint("email = lower(btrim(email))", name="email_normalized"),
         # Una cuenta local necesita el hash de la contraseña; una de Google, el subject de Google.

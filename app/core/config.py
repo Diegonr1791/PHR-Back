@@ -59,12 +59,29 @@ class Settings(BaseSettings):
     # Versión de los términos aceptados; cambiarla vuelve a pedir el consentimiento a todos.
     terms_version: str = "2026-12"
 
+    # Archivos de los estudios: bucket privado compatible con S3 (Cloudflare R2 en staging).
+    # En local, sin estos datos, van a una carpeta. Fuera de local, sin ellos la API arranca
+    # igual y las rutas de archivos responden `storage_unavailable`.
+    s3_endpoint_url: str | None = None
+    s3_bucket: str | None = None
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    local_storage_dir: str = ".storage"
+
     @field_validator("database_url")
     @classmethod
     def _normalize_database_url(cls, value: str) -> str:
         return normalize_database_url(value)
 
-    @field_validator("proxy_secret", "jwt_secret", "google_client_id")
+    @field_validator(
+        "proxy_secret",
+        "jwt_secret",
+        "google_client_id",
+        "s3_endpoint_url",
+        "s3_bucket",
+        "s3_access_key_id",
+        "s3_secret_access_key",
+    )
     @classmethod
     def _empty_is_none(cls, value: str | None) -> str | None:
         return value or None

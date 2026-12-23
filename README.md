@@ -238,6 +238,8 @@ Se leen del entorno del sistema o del archivo `.env` (en ese orden de prioridad)
 | `REGISTRATION_ENABLED` | No | `true` | Con `false` el registro responde `registration_closed`. En staging está en `false` |
 | `GOOGLE_CLIENT_ID` | Para login con Google | vacío | Client ID de OAuth de Google. Es público, no es un secreto |
 | `TERMS_VERSION` | No | `2026-12` | Versión de los términos que se guarda al aceptar el consentimiento |
+| `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Para subir archivos en staging y production | vacías | Bucket privado de Cloudflare R2 con los archivos de los estudios. Sin las cuatro, las rutas de archivos responden `503 storage_unavailable`. En local no hacen falta |
+| `LOCAL_STORAGE_DIR` | No | `.storage` | Carpeta de los archivos en local, cuando no hay un bucket configurado |
 | `PORT` | No | `8000` | Puerto del contenedor. Render lo define solo |
 
 Los errores de la API tienen el formato `{"code": "...", "message": "..."}` (ver `app/core/errors.py`).
@@ -314,6 +316,11 @@ Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que 
 | `POST` | `/v1/admin/users/{id}/deactivate` | Solo admin. Baja lógica: no se borra nada y se cierran las sesiones de la cuenta. No se puede desactivar la cuenta propia |
 | `POST` | `/v1/admin/users/{id}/reactivate` | Solo admin. Vuelve a activar la cuenta |
 | `POST` | `/v1/admin/users/{id}/temp-password` | Solo admin. Genera una contraseña temporal, la devuelve una sola vez (`Cache-Control: no-store`), obliga a cambiarla y cierra las sesiones de la cuenta |
+| `POST` | `/v1/records` | Crea un estudio vacío, en estado `draft`. `201` |
+| `GET` | `/v1/records/{id}` | Datos de un estudio propio y sus archivos. `404 record_not_found` si no existe o es de otra persona |
+| `POST` | `/v1/records/{id}/files` | Sube un archivo (PDF, JPG, PNG o WEBP, hasta 20 MB y 10 por estudio). El cuerpo es el archivo mismo y el nombre va en `X-File-Name`, codificado como URL. Avisa en `duplicate_of` si ya está en otro estudio. `201` |
+| `POST` | `/v1/records/{id}/files/{file_id}/remove` | Quita un archivo de un estudio en `draft` (baja lógica). `204` |
+| `GET` | `/v1/records/{id}/files/{file_id}/content` | El archivo original |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
 Todo `POST` y `PATCH` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login, login con Google y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.
@@ -353,7 +360,7 @@ La configuración del servicio está versionada en [`render.yaml`](render.yaml) 
 - Servicio web `phr-back-staging`, Docker, plan Free, región Virginia.
 - Despliega la rama `develop` **solo cuando el CI del commit terminó en verde** (`autoDeployTrigger: checksPass`).
 - Health check en `/health`.
-- Variables: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_URL` (se carga a mano en el panel) y `PROXY_SECRET` (Render genera un valor aleatorio).
+- Variables: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_URL` y las cuatro `S3_*` (se cargan a mano en el panel) y `PROXY_SECRET` (Render genera un valor aleatorio).
 
 Cambios en `render.yaml` se aplican al mergear en `develop` (Render sincroniza el Blueprint).
 

@@ -13,6 +13,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.google import GoogleVerifier, get_google_verifier
 from app.core.session import SESSION_COOKIE, decode_session_token
+from app.core.storage import Storage, get_storage
 from app.db.session import get_db
 from app.models import User
 
@@ -25,6 +26,13 @@ def _google_verifier(settings: SettingsDep) -> GoogleVerifier:
 
 
 GoogleVerifierDep = Annotated[GoogleVerifier, Depends(_google_verifier)]
+
+
+def _storage(settings: SettingsDep) -> Storage:
+    return get_storage(settings)
+
+
+StorageDep = Annotated[Storage, Depends(_storage)]
 
 
 async def get_current_user(

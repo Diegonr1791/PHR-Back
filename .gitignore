@@ -14,6 +14,9 @@ htmlcov/
 .env.*
 !.env.example
 
+# Archivos de los estudios en desarrollo
+.storage/
+
 # Editores y sistema
 .vscode/
 .idea/

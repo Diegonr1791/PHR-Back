@@ -61,6 +61,10 @@ class Biomarker(Base):
     position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+    @property
+    def is_own(self) -> bool:
+        return self.user_id is not None
+
 
 class BiomarkerAlias(Base):
     """Otro nombre de un análisis, normalizado con `normalize_name`.

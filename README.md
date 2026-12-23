@@ -320,12 +320,18 @@ Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que 
 | `POST` | `/v1/admin/users/{id}/reactivate` | Solo admin. Vuelve a activar la cuenta |
 | `POST` | `/v1/admin/users/{id}/temp-password` | Solo admin. Genera una contraseña temporal, la devuelve una sola vez (`Cache-Control: no-store`), obliga a cambiarla y cierra las sesiones de la cuenta |
 | `POST` | `/v1/records` | Crea un estudio vacío, en estado `draft`. `201` |
+| `GET` | `/v1/records` | Estudios propios, del más nuevo al más viejo, paginados (`page`, `page_size`). Con `deleted=true`, los eliminados |
 | `GET` | `/v1/records/{id}` | Datos de un estudio propio, sus archivos, los valores leídos y los avisos. `404 record_not_found` si no existe o es de otra persona |
+| `PUT` | `/v1/records/{id}` | Guarda la revisión completa (fecha, laboratorio, notas y todos los valores) y confirma. También edita un estudio confirmado. Lleva la `revision` del detalle: si otra pestaña guardó antes, `409 record_changed` |
+| `POST` | `/v1/records/{id}/archive` | Elimina un estudio (baja lógica). `204` |
+| `POST` | `/v1/records/{id}/restore` | Recupera un estudio eliminado |
 | `POST` | `/v1/records/{id}/files` | Sube un archivo (PDF, JPG, PNG o WEBP, hasta 20 MB y 10 por estudio). El cuerpo es el archivo mismo y el nombre va en `X-File-Name`, codificado como URL. Avisa en `duplicate_of` si ya está en otro estudio. `201` |
 | `POST` | `/v1/records/{id}/files/{file_id}/remove` | Quita un archivo de un estudio en `draft` (baja lógica). `204` |
 | `GET` | `/v1/records/{id}/files/{file_id}/content` | El archivo original |
 | `POST` | `/v1/records/{id}/extract` | Pide la lectura con IA de un estudio en `draft`, o la reintenta si está en `failed`. Sigue en segundo plano. `202` |
 | `GET` | `/v1/records/{id}/status` | Estado de la lectura, para consultarlo cada pocos segundos. También retoma una lectura cortada por un reinicio |
+| `GET` | `/v1/biomarkers` | Catálogo de análisis: el general y los propios |
+| `POST` | `/v1/biomarkers` | Agrega un análisis propio, para poder graficarlo. `409 biomarker_exists` si ya hay uno con ese nombre. `201` |
 | `GET` | `/docs` | Documentación interactiva (Swagger). Apagada en `production` |
 
 Todo `POST` y `PATCH` necesita el header `X-CSRF-Token` con el valor de la cookie `csrf_token`, si no responde `403 csrf_failed`. Login, login con Google y registro admiten 5 intentos por minuto por IP (`429 too_many_attempts`). Los códigos de error de cada endpoint están en el documento de diseño técnico.

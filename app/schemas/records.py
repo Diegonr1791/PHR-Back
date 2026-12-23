@@ -3,7 +3,17 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    model_validator,
+)
+
+from app.schemas.text import empty_to_none, no_null_character
 
 RecordStatus = Literal["draft", "processing", "needs_review", "confirmed", "failed"]
 
@@ -85,4 +95,76 @@ class RecordDetail(BaseModel):
     error_code: str | None
     files: list[RecordFile]
     results: list[ResultRow]
+    # Solo mientras está a revisar: después de confirmar ya no aplican.
     warnings: list[RecordWarning]
+    # Otro estudio propio con la misma fecha y laboratorio. Es solo un aviso.
+    similar_record: RecordRef | None
+
+
+class RecordRow(RecordRef):
+    """Una fila de la lista de estudios."""
+
+    status: RecordStatus
+    # Valores fuera de referencia. None si todavía no se confirmaron los valores.
+    out_of_range_count: int | None
+    created_at: datetime
+    deleted_at: datetime | None
+
+
+class RecordPage(BaseModel):
+    items: list[RecordRow]
+    total: int
+    page: int
+    page_size: int
+
+
+def _required_text(length: int) -> StringConstraints:
+    return StringConstraints(strip_whitespace=True, min_length=1, max_length=length)
+
+
+def _optional_text(length: int) -> StringConstraints:
+    return StringConstraints(strip_whitespace=True, max_length=length)
+
+
+Printed = Annotated[str, _required_text(255), AfterValidator(no_null_character)]
+_Text = AfterValidator(no_null_character)
+_Empty = AfterValidator(empty_to_none)
+ExactNumber = Annotated[Decimal, Field(max_digits=20, decimal_places=10, allow_inf_nan=False)]
+
+
+class ReviewedResult(BaseModel):
+    """Un valor tal como lo dejó el usuario.
+
+    Los números van aparte del texto: son los que la pantalla mostró y el usuario confirmó, así
+    "6.500" no se vuelve a interpretar al guardar.
+    """
+
+    # Sin `id` es una fila que agregó el usuario.
+    id: uuid.UUID | None = None
+    # None si el análisis no está en el catálogo: se guarda igual, pero no se grafica.
+    biomarker_id: uuid.UUID | None = None
+    name_printed: Printed
+    value_printed: Printed
+    unit_printed: Annotated[Annotated[str, _optional_text(50), _Text] | None, _Empty] = None
+    reference_printed: Annotated[Annotated[str, _optional_text(1000), _Text] | None, _Empty] = None
+    # None si el resultado no es un número ("< 0,5", "Negativo").
+    value_numeric: ExactNumber | None = None
+    ref_low: ExactNumber | None = None
+    ref_high: ExactNumber | None = None
+
+    @model_validator(mode="after")
+    def reference_ordered(self) -> "ReviewedResult":
+        if self.ref_low is not None and self.ref_high is not None and self.ref_low > self.ref_high:
+            raise ValueError("ref_low is greater than ref_high")
+        return self
+
+
+class RecordReviewRequest(BaseModel):
+    """La revisión completa. Una fila guardada que no viene en `results` se da de baja."""
+
+    # La que devolvió el detalle: si cambió, otra pestaña guardó antes.
+    revision: int
+    study_date: date | None
+    laboratory: Annotated[Annotated[str, _optional_text(255), _Text] | None, _Empty] = None
+    notes: Annotated[Annotated[str, _optional_text(5000), _Text] | None, _Empty] = None
+    results: Annotated[list[ReviewedResult], Field(min_length=1, max_length=300)]

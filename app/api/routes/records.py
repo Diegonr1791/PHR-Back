@@ -2,7 +2,7 @@ import uuid
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, status
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentUser, DbSession, ReaderDep, RunnerDep, SettingsDep, StorageDep
@@ -13,10 +13,13 @@ from app.schemas.records import (
     ExtractionStatus,
     RecordDetail,
     RecordFile,
+    RecordPage,
     RecordRef,
+    RecordReviewRequest,
     UploadedFile,
 )
 from app.services import extraction as extraction_service
+from app.services import record_review as review_service
 from app.services import records as records_service
 
 router = APIRouter(prefix="/records", tags=["records"], dependencies=[Depends(require_csrf)])
@@ -29,9 +32,45 @@ async def create_record(user: CurrentUser, db: DbSession) -> RecordDetail:
     return await records_service.record_detail(db, record)
 
 
+@router.get("")
+async def list_records(
+    user: CurrentUser,
+    db: DbSession,
+    deleted: bool = False,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> RecordPage:
+    """Los estudios propios, del más nuevo al más viejo. Con `deleted=true`, los eliminados."""
+    items, total = await records_service.list_records(
+        db, user, deleted=deleted, page=page, page_size=page_size
+    )
+    return RecordPage(items=items, total=total, page=page, page_size=page_size)
+
+
 @router.get("/{record_id}")
 async def get_record(record_id: uuid.UUID, user: CurrentUser, db: DbSession) -> RecordDetail:
     record = await records_service.get_record(db, user, record_id)
+    return await records_service.record_detail(db, record)
+
+
+@router.put("/{record_id}")
+async def save_review(
+    record_id: uuid.UUID, body: RecordReviewRequest, user: CurrentUser, db: DbSession
+) -> RecordDetail:
+    """Guarda la revisión completa y confirma. También edita un estudio ya confirmado."""
+    record = await review_service.save_review(db, user, record_id, body)
+    return await records_service.record_detail(db, record)
+
+
+@router.post("/{record_id}/archive", status_code=status.HTTP_204_NO_CONTENT)
+async def archive_record(record_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
+    """Elimina el estudio. Es una baja lógica: se recupera con `restore`."""
+    await records_service.archive_record(db, user, record_id)
+
+
+@router.post("/{record_id}/restore")
+async def restore_record(record_id: uuid.UUID, user: CurrentUser, db: DbSession) -> RecordDetail:
+    record = await records_service.restore_record(db, user, record_id)
     return await records_service.record_detail(db, record)
 
 

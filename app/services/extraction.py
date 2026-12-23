@@ -76,6 +76,8 @@ async def request_extraction(
     run = ExtractionRun(record_id=record.id, model=reader.model, prompt_version=PROMPT_VERSION)
     db.add(run)
     record.status = "processing"
+    # Una pestaña abierta antes de la lectura no puede pisar lo que se lea.
+    record.revision += 1
     await db.commit()
     return run
 

@@ -8,14 +8,22 @@ from tempfile import SpooledTemporaryFile
 from typing import IO, cast
 
 from fastapi import status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.storage import Storage
 from app.core.uploads import InspectedFile, inspect, receive
 from app.models import ExtractionRun, LabResult, MedicalRecord, RecordAttachment, User
-from app.schemas.records import RecordDetail, RecordFile, RecordStatus, RecordWarning, ResultRow
+from app.schemas.records import (
+    RecordDetail,
+    RecordFile,
+    RecordRef,
+    RecordRow,
+    RecordStatus,
+    RecordWarning,
+    ResultRow,
+)
 
 MAX_FILES = 10
 # Hasta este tamaño el archivo queda en memoria; después pasa a un temporal en disco.
@@ -30,15 +38,68 @@ async def create_record(db: AsyncSession, user: User) -> MedicalRecord:
     return record
 
 
-async def get_record(
-    db: AsyncSession, user: User, record_id: uuid.UUID, *, lock: bool = False
-) -> MedicalRecord:
-    """Un estudio propio y no eliminado. El de otra persona responde como si no existiera."""
-    query = select(MedicalRecord).where(
-        MedicalRecord.id == record_id,
+async def list_records(
+    db: AsyncSession, user: User, *, deleted: bool, page: int, page_size: int
+) -> tuple[list[RecordRow], int]:
+    """Del más nuevo al más viejo. Los que todavía no tienen fecha van primero."""
+    mine = (
         MedicalRecord.user_id == user.id,
-        MedicalRecord.deleted_at.is_(None),
+        MedicalRecord.deleted_at.is_not(None) if deleted else MedicalRecord.deleted_at.is_(None),
     )
+    total = await db.scalar(select(func.count()).select_from(MedicalRecord).where(*mine))
+    out_of_range = (
+        select(func.count())
+        .select_from(LabResult)
+        .where(
+            LabResult.record_id == MedicalRecord.id,
+            LabResult.deleted_at.is_(None),
+            or_(
+                LabResult.value_numeric < LabResult.ref_low,
+                LabResult.value_numeric > LabResult.ref_high,
+            ),
+        )
+        .scalar_subquery()
+    )
+    rows = await db.execute(
+        select(MedicalRecord, out_of_range)
+        .where(*mine)
+        .order_by(
+            MedicalRecord.study_date.desc().nulls_first(),
+            MedicalRecord.created_at.desc(),
+            MedicalRecord.id,
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = [
+        RecordRow(
+            id=record.id,
+            status=cast(RecordStatus, record.status),
+            study_date=record.study_date,
+            laboratory=record.laboratory,
+            out_of_range_count=count if record.status == "confirmed" else None,
+            created_at=record.created_at,
+            deleted_at=record.deleted_at,
+        )
+        for record, count in rows
+    ]
+    return items, total or 0
+
+
+async def get_record(
+    db: AsyncSession,
+    user: User,
+    record_id: uuid.UUID,
+    *,
+    lock: bool = False,
+    include_deleted: bool = False,
+) -> MedicalRecord:
+    """Un estudio propio. El de otra persona, o uno eliminado, responde como inexistente."""
+    query = select(MedicalRecord).where(
+        MedicalRecord.id == record_id, MedicalRecord.user_id == user.id
+    )
+    if not include_deleted:
+        query = query.where(MedicalRecord.deleted_at.is_(None))
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
     record = await db.scalar(query)
@@ -59,6 +120,8 @@ async def record_detail(db: AsyncSession, record: MedicalRecord) -> RecordDetail
         .order_by(LabResult.position)
     )
     run = await latest_run(db, record)
+    warnings = run.warnings if run is not None and record.status == "needs_review" else []
+    similar = await _find_similar(db, record)
     return RecordDetail(
         id=record.id,
         status=cast(RecordStatus, record.status),
@@ -71,8 +134,48 @@ async def record_detail(db: AsyncSession, record: MedicalRecord) -> RecordDetail
         error_code=error_code(record, run),
         files=[RecordFile.model_validate(file) for file in files],
         results=[ResultRow.model_validate(result) for result in results],
-        warnings=[RecordWarning.model_validate(item) for item in (run.warnings if run else [])],
+        warnings=[RecordWarning.model_validate(item) for item in warnings],
+        similar_record=RecordRef.model_validate(similar) if similar else None,
     )
+
+
+async def _find_similar(db: AsyncSession, record: MedicalRecord) -> MedicalRecord | None:
+    """El estudio propio más viejo con la misma fecha y laboratorio."""
+    if record.study_date is None or record.laboratory is None:
+        return None
+    similar: MedicalRecord | None = await db.scalar(
+        select(MedicalRecord)
+        .where(
+            MedicalRecord.user_id == record.user_id,
+            MedicalRecord.id != record.id,
+            MedicalRecord.deleted_at.is_(None),
+            MedicalRecord.study_date == record.study_date,
+            func.lower(MedicalRecord.laboratory) == func.lower(record.laboratory),
+        )
+        .order_by(MedicalRecord.created_at)
+        .limit(1)
+    )
+    return similar
+
+
+async def archive_record(db: AsyncSession, user: User, record_id: uuid.UUID) -> None:
+    """Baja lógica: sale de la lista y de los gráficos, y se puede recuperar."""
+    record = await get_record(db, user, record_id, lock=True)
+    if record.status == "processing":
+        raise AppError(status.HTTP_409_CONFLICT, "invalid_record_status")
+    record.deleted_at = datetime.now(UTC)
+    await db.commit()
+
+
+async def restore_record(db: AsyncSession, user: User, record_id: uuid.UUID) -> MedicalRecord:
+    """Recupera un estudio eliminado, en el estado en que estaba."""
+    record = await get_record(db, user, record_id, lock=True, include_deleted=True)
+    if record.deleted_at is None:
+        raise AppError(status.HTTP_409_CONFLICT, "invalid_record_status")
+    record.deleted_at = None
+    await db.commit()
+    await db.refresh(record)
+    return record
 
 
 async def latest_run(db: AsyncSession, record: MedicalRecord) -> ExtractionRun | None:

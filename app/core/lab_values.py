@@ -30,6 +30,12 @@ _LOWER_RE = re.compile(
     rf"\s*({_NUMBER})",
     re.IGNORECASE,
 )
+# "Mayor a 19 años", "18 a 60 años": dice para quién es la referencia, no es parte del rango.
+_AGE_RE = re.compile(
+    rf"(?:(?:>=?|<=?|≥|≤|\b(?:de|desde|hasta|entre|mayor(?:es)?|menor(?:es)?|o igual|a|que))\s*)*"
+    rf"(?<![\d.,]){_NUMBER}(?:\s*(?:-|a|y|hasta)\s*{_NUMBER})?\s*(?:años?|mes(?:es)?|días?)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -96,11 +102,13 @@ def parse_reference(
     """Mínimo y máximo de la referencia. (None, None) si falta o no es un único rango.
 
     Una referencia con varios rangos (por sexo, edad o riesgo) no se interpreta: elegir uno
-    sería adivinar, y el valor se muestra sin clasificar.
+    sería adivinar, y el valor se muestra sin clasificar. Si hay uno solo, la edad que lo
+    acompaña ("Mayor a 19 años: 40 - 130") no cuenta.
     """
     text = _clean(printed or "")
     if unit and _clean(unit):
         text = text.replace(_clean(unit), " ")  # "4 - 10 10^3/µL": la unidad tiene números
+    text = _AGE_RE.sub(" ", text)
     numbers = len(_NUMBER_RE.findall(text))
     if numbers == 2 and (match := _RANGE_RE.search(text)):
         low = parse_number(match[1], decimal_mark).value

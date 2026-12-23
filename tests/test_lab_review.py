@@ -49,6 +49,8 @@ def matched(catalog: Catalog, item: ReportRow) -> tuple[str | None, list[str]]:
         (row("APP", "95", "%"), "Protrombina (%)", []),
         (row("A.P.P.", "95", None, raw_reference="70 - 130 %"), "Protrombina (%)", []),
         (row("Protrombina", "12,5", "seg"), "Tiempo de protrombina", []),
+        (row("HBsAg", "No reactivo", None), "Hepatitis B: HBsAg", []),
+        (row("Factor reumatoideo", "< 10", "UI/mL"), "Factor reumatoideo", []),
         (row("TSH", "1,2", "uUI/mL"), None, ["unknown_biomarker"]),
         (row("Glucosa", "10", section="Orina completa"), None, ["unknown_biomarker"]),
         (row("Glucosa en orina", "10"), None, ["unknown_biomarker"]),

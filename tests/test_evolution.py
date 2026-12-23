@@ -8,7 +8,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Biomarker, BiomarkerUnit, MedicalRecord, User
+from app.models import BIOMARKER_SECTIONS, Biomarker, BiomarkerUnit, MedicalRecord, User
 from tests.test_auth import (  # noqa: F401  (make_client y _reset_rate_limit son fixtures)
     _reset_rate_limit,
     assert_error,
@@ -68,7 +68,7 @@ async def test_empty(client: AsyncClient, user: User, catalog: AsyncSession) -> 
         "section": "clinical_chemistry",
         "sections": [
             {"section": section, "biomarkers_count": 0, "out_of_range_count": 0}
-            for section in ("clinical_chemistry", "hematology", "hemostasis")
+            for section in BIOMARKER_SECTIONS
         ],
         "records": [],
         "series": [],
@@ -130,6 +130,8 @@ async def test_sections(client: AsyncClient, user: User, catalog: AsyncSession) 
     assert pick(body["sections"], "biomarkers_count", "out_of_range_count") == [
         (1, 0),
         (1, 1),
+        (0, 0),
+        (0, 0),
         (0, 0),
     ]
 
@@ -357,3 +359,21 @@ async def test_own_percentage(
     )  # fmt: skip
 
     assert await percent_series(client) == {"APP": ([(95, 70, 130, "normal")], [])}
+
+
+async def test_text_results(client: AsyncClient, user: User, catalog: AsyncSession) -> None:  # noqa: F811
+    """Un marcador que se informa con palabras igual figura en su sección."""
+    record = await study(catalog, user, date(2026, 1, 1))
+    await value(
+        catalog, record, "hbsag", None, None, (None, None), value_printed="No reactivo"
+    )  # fmt: skip
+    await value(catalog, record, "crp", "0.3", "mg/dL", (None, "0.5"))
+
+    viral = await get(client, "?section=viral_markers")
+    [hbsag] = viral["series"]
+    [crp] = (await get(client, "?section=immunology"))["series"]
+
+    assert hbsag["points"] == []
+    assert pick(hbsag["hidden"], "value_printed", "reason") == [("No reactivo", "not_numeric")]
+    assert len(viral["records"]) == 1
+    assert pick(crp["points"], "value", "ref_high", "level") == [(3, 5, "normal")]

@@ -1,30 +1,62 @@
 # PHR-Back
 
-API del **Sistema de Historia Clínica Personal (PHR)**. Este repositorio tiene solo el backend; el frontend web vive en [PHR-Front](https://github.com/Diegonr1791/PHR-Front).
+API del **Sistema de Historia Clínica Personal (PHR)**: una aplicación web de uso personal para guardar los análisis de laboratorio y la medicación, y ver cómo cambian con el tiempo. Lee los informes con IA (Gemini), pero nada se guarda como definitivo hasta que la persona lo revisa y lo confirma.
 
-El primer módulo en construcción es **Usuarios y Administración**: registro, login con email o Google, perfil, cambio de contraseña y panel de administración.
+Este repositorio tiene solo el backend. El frontend web vive en [PHR-Front](https://github.com/Diegonr1791/PHR-Front).
 
 > Rama de trabajo: `develop`. Ver [CONTRIBUTING.md](CONTRIBUTING.md).
 >
-> Estado: base del proyecto con CI y listo para staging (Fase 5). Por ahora la API solo expone los endpoints de salud. La autenticación llega en la Fase 6.
+> Estado: los módulos de la sección [Qué hace](#qué-hace) están terminados y funcionando en staging. Es un proyecto de uso personal: no reemplaza el diagnóstico médico y staging no acepta registros nuevos.
 
 ---
 
 ## Índice
 
-1. [Stack](#stack)
-2. [Estructura del proyecto](#estructura-del-proyecto)
-3. [Requisitos](#requisitos)
-4. [Levantar el proyecto en local](#levantar-el-proyecto-en-local)
-5. [Variables de entorno](#variables-de-entorno)
-6. [Migraciones de base de datos](#migraciones-de-base-de-datos)
-7. [Calidad de código y tests](#calidad-de-código-y-tests)
-8. [Endpoints disponibles](#endpoints-disponibles)
-9. [Ambientes y despliegue](#ambientes-y-despliegue)
-10. [Problemas comunes](#problemas-comunes)
-11. [Cómo contribuir](#cómo-contribuir)
+1. [Qué hace](#qué-hace)
+2. [Cómo funciona la lectura con IA](#cómo-funciona-la-lectura-con-ia)
+3. [Stack](#stack)
+4. [Estructura del proyecto](#estructura-del-proyecto)
+5. [Requisitos](#requisitos)
+6. [Levantar el proyecto en local](#levantar-el-proyecto-en-local)
+7. [Variables de entorno](#variables-de-entorno)
+8. [Migraciones de base de datos](#migraciones-de-base-de-datos)
+9. [Calidad de código y tests](#calidad-de-código-y-tests)
+10. [Endpoints disponibles](#endpoints-disponibles)
+11. [Ambientes y despliegue](#ambientes-y-despliegue)
+12. [Problemas comunes](#problemas-comunes)
+13. [Cómo contribuir](#cómo-contribuir)
 
 ---
+
+## Qué hace
+
+| Módulo | Qué resuelve |
+|---|---|
+| **Usuarios y administración** | Registro, login con email o Google, perfil, cambio de contraseña, consentimiento y panel de administración con historial de acciones |
+| **Estudios** | Subida de informes en PDF o foto, lectura con IA, controles automáticos, revisión de la persona y archivo original siempre disponible |
+| **Evolución** | Series de cada análisis a lo largo del tiempo, en una misma unidad y comparadas con la referencia de cada informe |
+| **Medicación** | Lista de lo que se toma, cargada por visita médica, con lo que empezó, subió, bajó o se suspendió en cada una |
+
+Los usuarios, los estudios, los archivos y las visitas nunca se borran de la base: tienen baja lógica.
+
+```mermaid
+flowchart LR
+    N[Navegador] -->|"/api, mismo dominio"| W[Worker de Cloudflare]
+    W -->|"X-Proxy-Secret"| A["API FastAPI<br/>(Render)"]
+    A --> P[("Postgres<br/>(Neon)")]
+    A --> S[("Archivos<br/>(Cloudflare R2)")]
+    A --> G["Gemini<br/>(lee los informes)"]
+```
+
+## Cómo funciona la lectura con IA
+
+La IA solo **transcribe** lo impreso en el informe. Interpretar los números, reconocer cada análisis y marcar lo dudoso es trabajo de código común, que se puede probar.
+
+1. **Subida.** `app/core/uploads.py` controla el tamaño y el tipo real del archivo, que queda en un bucket privado.
+2. **Lectura.** `app/services/extraction.py` la hace en segundo plano, reintenta si Gemini está saturado y guarda el estado en la base. Si el servidor se reinicia, la consulta siguiente la retoma.
+3. **Transcripción.** `app/core/reader.py` le pide a Gemini una respuesta con un formato fijo.
+4. **Controles.** `app/services/lab_review.py` reconoce cada análisis en el catálogo, interpreta los números y las referencias, controla las unidades y compara los valores con el texto del PDF. No corrige ni descarta: marca lo dudoso.
+5. **Revisión.** La persona compara con el original, corrige y confirma. Solo los estudios confirmados llegan a los gráficos.
 
 ## Stack
 
@@ -38,10 +70,14 @@ El primer módulo en construcción es **Usuarios y Administración**: registro, 
 | Contraseñas | bcrypt |
 | Sesión | PyJWT (cookie httpOnly) |
 | Login con Google | google-auth (verificación del ID token) |
+| Archivos | Cloudflare R2, con boto3 (API compatible con S3). En local, una carpeta |
+| Lectura con IA | API de Gemini, con httpx y respuesta en JSON con esquema fijo |
+| Texto de los PDF | pypdf, para comparar lo que leyó la IA con el original |
 | Dependencias | [uv](https://docs.astral.sh/uv/) con `uv.lock` |
 | Lint y formato | Ruff |
 | Tipado | mypy (modo estricto) |
 | Tests | pytest + pytest-asyncio + httpx |
+| CI | GitHub Actions |
 | Contenedor | Docker (desplegado en Render) |
 
 ## Estructura del proyecto
@@ -49,28 +85,55 @@ El primer módulo en construcción es **Usuarios y Administración**: registro, 
 ```
 phr-back/
 ├── app/
-│   ├── main.py            # Crea la app FastAPI y registra los routers
+│   ├── main.py                # Crea la app FastAPI, los middlewares y los routers
+│   ├── cli.py                 # Comando create-admin
 │   ├── api/
-│   │   ├── router.py      # Router raíz: junta los routers de cada recurso
-│   │   └── routes/        # Un archivo por recurso (health.py, auth.py, users.py...)
+│   │   ├── router.py          # Router raíz: junta los routers de cada recurso
+│   │   ├── deps.py            # Dependencias: sesión de base, usuario actual y permisos
+│   │   └── routes/            # Un archivo por recurso (auth, users, admin, records...)
 │   ├── core/
-│   │   └── config.py      # Settings: lee las variables de entorno
+│   │   ├── config.py          # Settings: lee las variables de entorno
+│   │   ├── errors.py          # Formato de errores del contrato
+│   │   ├── session.py         # JWT de la sesión en una cookie httpOnly
+│   │   ├── csrf.py            # Protección CSRF
+│   │   ├── passwords.py       # Hash bcrypt y política de contraseñas
+│   │   ├── rate_limit.py      # Límite de intentos por IP
+│   │   ├── proxy_secret.py    # Solo acepta lo que llega por el Worker
+│   │   ├── security_headers.py
+│   │   ├── google.py          # Verificación del ID token de Google
+│   │   ├── storage.py         # Archivos: bucket R2 o carpeta local
+│   │   ├── uploads.py         # Control de los archivos que se suben
+│   │   ├── reader.py          # Lectura de informes con Gemini
+│   │   ├── lab_text.py        # Normaliza nombres de análisis y unidades
+│   │   ├── lab_values.py      # Interpreta resultados y valores de referencia
+│   │   └── doses.py           # Compara dosis de medicamentos
 │   ├── db/
-│   │   ├── base.py        # Base declarativa con convención de nombres de constraints
-│   │   └── session.py     # Engine async y dependencia get_db()
-│   ├── models/            # Modelos SQLAlchemy (tablas)
-│   ├── schemas/           # Modelos Pydantic de entrada y salida
-│   └── services/          # Lógica de negocio (las rutas no hablan directo con la DB)
-├── alembic/               # Migraciones (env.py async + versions/)
-├── scripts/start.sh       # Arranque del contenedor: migra y levanta Uvicorn
-├── tests/                 # Tests con pytest
+│   │   ├── base.py            # Base declarativa con convención de nombres de constraints
+│   │   └── session.py         # Engine async y dependencia get_db()
+│   ├── models/                # Modelos SQLAlchemy (tablas)
+│   ├── schemas/               # Modelos Pydantic de entrada y salida
+│   └── services/              # Lógica de negocio (las rutas no hablan directo con la DB)
+├── alembic/                   # Migraciones (env.py async + versions/)
+├── scripts/start.sh           # Arranque del contenedor: migra y levanta Uvicorn
+├── tests/                     # Tests con pytest
+├── .github/workflows/ci.yml   # CI
+├── render.yaml                # Configuración de staging en Render
 ├── Dockerfile
-├── docker-compose.yml     # Postgres (y opcionalmente la API) para desarrollo
-├── pyproject.toml         # Dependencias y configuración de ruff, mypy y pytest
-└── uv.lock                # Versiones exactas de todas las dependencias
+├── docker-compose.yml         # Postgres (y opcionalmente la API) para desarrollo
+├── pyproject.toml             # Dependencias y configuración de ruff, mypy y pytest
+└── uv.lock                    # Versiones exactas de todas las dependencias
 ```
 
 El flujo de una petición es: `routes` recibe y valida con `schemas`, llama a `services`, y `services` usa `models` a través de la sesión de `db`.
+
+Las tablas, agrupadas por módulo:
+
+| Módulo | Tablas |
+|---|---|
+| Usuarios y administración | `users`, `admin_audit_log` |
+| Estudios | `medical_records`, `record_attachments`, `extraction_runs`, `lab_results` |
+| Catálogo de análisis | `biomarkers`, `biomarker_aliases`, `biomarker_units` |
+| Medicación | `medication_visits`, `medication_items` |
 
 ## Requisitos
 
@@ -158,7 +221,7 @@ Muestra los contenedores del proyecto. Esperá a que `db` diga `healthy` (tarda 
 uv run alembic upgrade head
 ```
 
-`uv run` ejecuta el comando dentro del entorno virtual del proyecto. `alembic upgrade head` aplica todas las migraciones pendientes hasta la última (`head`), creando o actualizando las tablas. Crea las tablas `users` y `admin_audit_log`, más la tabla interna `alembic_version`. Corré este comando cada vez que bajes cambios que traigan migraciones nuevas.
+`uv run` ejecuta el comando dentro del entorno virtual del proyecto. `alembic upgrade head` aplica todas las migraciones pendientes hasta la última (`head`), creando o actualizando las tablas. También carga el catálogo de análisis. Corré este comando cada vez que bajes cambios que traigan migraciones nuevas.
 
 **6. Crear tu usuario administrador (solo la primera vez)**
 
@@ -294,7 +357,9 @@ uv run pytest
 uv run pytest -v
 ```
 
-Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que estar levantado (`docker compose up -d db`). Cada test corre dentro de una transacción que se revierte al terminar, así que no deja datos en tu base local. En el CI usan un Postgres 16 de servicio.
+Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que estar levantado (`docker compose up -d db`). Cada test corre dentro de una transacción que se revierte al terminar, así que no deja datos en tu base local. En el CI usan un Postgres 16 de servicio. Ningún test llama a Gemini, a Google ni a R2.
+
+Además de estos chequeos, el CI verifica que no falte ninguna migración (`alembic check`), que se puedan revertir y volver a aplicar todas, y que la imagen Docker se construya y arranque.
 
 ## Endpoints disponibles
 
@@ -320,7 +385,7 @@ Los tests de modelos y servicios usan **Postgres**: antes de `pytest` tiene que 
 | `POST` | `/v1/admin/users/{id}/reactivate` | Solo admin. Vuelve a activar la cuenta |
 | `POST` | `/v1/admin/users/{id}/temp-password` | Solo admin. Genera una contraseña temporal, la devuelve una sola vez (`Cache-Control: no-store`), obliga a cambiarla y cierra las sesiones de la cuenta |
 | `POST` | `/v1/records` | Crea un estudio vacío, en estado `draft`. `201` |
-| `GET` | `/v1/records` | Estudios propios, del más nuevo al más viejo, paginados (`page`, `page_size`). Con `deleted=true`, los eliminados |
+| `GET` | `/v1/records` | Estudios propios, paginados (`page`, `page_size`). Se ordenan con `sort` (`study_date`, `laboratory`, `out_of_range_count`, `created_at`, `status` o `deleted_at`) y `order` (`asc` o `desc`); si no, del más nuevo al más viejo. Con `deleted=true`, los eliminados |
 | `GET` | `/v1/records/{id}` | Datos de un estudio propio, sus archivos, los valores leídos y los avisos. `404 record_not_found` si no existe o es de otra persona |
 | `PUT` | `/v1/records/{id}` | Guarda la revisión completa (fecha, laboratorio, notas y todos los valores) y confirma. También edita un estudio confirmado. Lleva la `revision` del detalle: si otra pestaña guardó antes, `409 record_changed` |
 | `POST` | `/v1/records/{id}/archive` | Elimina un estudio (baja lógica). `204` |
@@ -379,7 +444,10 @@ La configuración del servicio está versionada en [`render.yaml`](render.yaml) 
 - Servicio web `phr-back-staging`, Docker, plan Free, región Virginia.
 - Despliega la rama `develop` **solo cuando el CI del commit terminó en verde** (`autoDeployTrigger: checksPass`).
 - Health check en `/health`.
-- Variables: `ENVIRONMENT=staging`, `LOG_LEVEL`, `DATABASE_URL`, las cuatro `S3_*` y `GEMINI_API_KEY` (se cargan a mano en el panel) y `PROXY_SECRET` (Render genera un valor aleatorio).
+- Se cargan a mano en el panel: `DATABASE_URL`, las cuatro `S3_*` y `GEMINI_API_KEY`.
+- Las genera Render con un valor aleatorio: `PROXY_SECRET` y `JWT_SECRET`.
+- Están escritas en `render.yaml`: `ENVIRONMENT`, `LOG_LEVEL`, `REGISTRATION_ENABLED=false`, `GOOGLE_CLIENT_ID`, `GEMINI_MODEL`, `AI_DAILY_LIMIT` y `TERMS_VERSION`.
+- Un cambio que solo toca documentación, tests o `.github/` no vuelve a desplegar.
 
 Cambios en `render.yaml` se aplican al mergear en `develop` (Render sincroniza el Blueprint).
 
@@ -399,7 +467,7 @@ En staging la API no se usa directamente: todo pasa por el Worker de Cloudflare 
 
 Toda respuesta de la API lleva headers de seguridad (`app/core/security_headers.py`): `Cache-Control: no-store` para que los datos personales no queden en caché, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, HSTS y una `Content-Security-Policy` que no permite cargar nada (salvo en `/docs`, que necesita Swagger UI). Si una ruta define uno de esos headers, se respeta el de la ruta.
 
-En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera petición después de eso puede tardar alrededor de un minuto. El frontend muestra el estado "Servidor despertando" mientras tanto.
+En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera petición después de eso puede tardar alrededor de un minuto. El frontend muestra "Iniciando el servidor" mientras tanto.
 
 ## Problemas comunes
 
@@ -414,6 +482,8 @@ En el plan Free, Render apaga el servicio tras unos minutos sin uso; la primera 
 **`ModuleNotFoundError` al correr un comando.** Lo corriste sin `uv run`, fuera del entorno virtual. Anteponé `uv run`, o corré `uv sync` si cambiaron las dependencias.
 
 **La migración autogenerada sale vacía.** El modelo no está importado en `app/models/__init__.py`.
+
+**La subida de archivos o la lectura con IA responden `503`.** `ai_unavailable` significa que falta `GEMINI_API_KEY`. `storage_unavailable`, que la API no llega al bucket o que falta alguna de las cuatro variables `S3_*` (hacen falta fuera de local).
 
 ## Cómo contribuir
 
